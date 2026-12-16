@@ -1,0 +1,10 @@
+{
+  // 가격 알림 서버 (Cloudflare Workers 무료 플랜용). 비밀번호나 키는 이 파일에 넣지 않습니다.
+  "name": "my-chart",
+  "main": "server/worker.js",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "triggers": { "crons": ["* * * * *"] },
+  "durable_objects": { "bindings": [{ "name": "WATCH", "class_name": "Watch" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Watch"] }]
+}

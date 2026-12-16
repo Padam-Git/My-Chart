@@ -6,6 +6,9 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#12110f">
 <title>나만의 차트</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{color-scheme:dark;--bg:#12110f;--pane:#1b1a17;--line:#33302a;--ink:#f3efe6;--mute:#a39d90;--acc:#e9c46a;--up:#f0524f;--dn:#4a8cff}
 *{box-sizing:border-box;min-width:0}
@@ -43,6 +46,7 @@ main{flex:1;display:flex;min-height:0}
 label.row em{display:block;font-style:normal;color:var(--mute);font-size:12px;line-height:1.35}
 .sets{display:grid;grid-template-columns:1fr 1fr;gap:6px}.sets button{padding:0 4px}
 .tagk{font-size:11px;color:var(--mute);border:1px solid var(--line);border-radius:5px;padding:1px 5px;margin-left:6px;font-weight:400}
+#srv{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:14px 0}#srv h2{margin-top:0}#srv input{width:100%;margin:4px 0}#srv .ok{color:#43c78a}#srv .bad{color:#ff9f5a}
 #hint{color:#ff9f5a}
 #now{position:absolute;right:84px;bottom:34px;background:var(--pane);border:1px solid var(--line);font-size:13px}
 [hidden]{display:none!important}
@@ -108,6 +112,7 @@ const DEF=()=>({sym:'BTC',tf:'1h',ver:3,watch:['BTC','ETH'],ind:{ma:true,mal:fal
 
 /* ---------- 저장 ---------- */
 const okSym=s=>typeof s==='string'&&/^(F:)?[A-Z0-9]{1,20}$/.test(s);
+const newId=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
 function clean(o){const d=DEF();if(!o||typeof o!=='object')return d;
   const num=(v,a,b,f)=>Number.isFinite(+v)&&v!==''&&v!==null?Math.min(b,Math.max(a,+v)):f;
   if(Array.isArray(o.watch)){const w=[...new Set(o.watch.filter(okSym))].slice(0,30);if(w.length)d.watch=w;if(!(o.ver>=3)&&w.join()==='BTC,ETH,XRP,SOL')d.watch=['BTC','ETH']}
@@ -120,7 +125,7 @@ function clean(o){const d=DEF();if(!o||typeof o!=='object')return d;
   for(const[k,a,b]of[['n',2,400],['m',2,400],['lo',1,99],['hi',1,99]])d.st[k]=Math.round(num(o.st?.[k],a,b,d.st[k]));
   d.st.stop=num(o.st?.stop,0,90,5);d.st.fee=num(o.st?.fee,0,5,.1);
   d.mag=o.mag!==false;d.awake=o.awake===true;
-  if(Array.isArray(o.alerts))d.alerts=o.alerts.filter(a=>a&&okSym(a.s)&&Number.isFinite(a.p)&&a.p>0&&['up','dn'].includes(a.d)).slice(0,50).map(a=>({s:a.s,p:a.p,d:a.d,on:a.on===true,at:Number.isFinite(a.at)?a.at:0}));
+  if(Array.isArray(o.alerts))d.alerts=o.alerts.filter(a=>a&&okSym(a.s)&&Number.isFinite(a.p)&&a.p>0&&['up','dn'].includes(a.d)).slice(0,50).map(a=>({id:/^[\w-]{8,40}$/.test(a.id)?a.id:newId(),s:a.s,p:a.p,d:a.d,on:a.on===true,at:Number.isFinite(a.at)?a.at:0}));
   for(const s in o.draws||{})if(okSym(s)&&Array.isArray(o.draws[s]))d.draws[s]=o.draws[s].filter(q=>q&&['line','h','v','box'].includes(q.k)&&[q.a?.t,q.a?.p,q.b?.t,q.b?.p].every(Number.isFinite)).map(q=>({k:q.k,a:{t:q.a.t,p:q.a.p},b:{t:q.b.t,p:q.b.p},c:COL[q.c]?+q.c:0}));
   return d}
 let canSave=true,S=DEF(),had=false,dirty=false;
@@ -191,18 +196,53 @@ let qT=0;const soonQ=()=>{if(!qT&&tab==='w')qT=setTimeout(()=>{qT=0;if(tab==='w'
 let ac=null,ringT=0,rung=[],lock=null;const TITLE=document.title;
 function unlock(){try{ac||=new(window.AudioContext||window.webkitAudioContext)();if(ac.state!=='running')ac.resume().then(hint,()=>{});else hint()}catch{}}
 function beep(){navigator.vibrate?.([250,120,250]);if(ac?.state!=='running')return;for(let i=0;i<3;i++){const o=ac.createOscillator(),v=ac.createGain(),t=ac.currentTime+i*.22;o.frequency.value=i===2?1175:880;v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(.4,t+.02);v.gain.exponentialRampToValueAtTime(.0001,t+.2);o.connect(v).connect(ac.destination);o.start(t);o.stop(t+.21)}}
-function addAlert(sy,p){const c=tick[sy]?.c;if(!(p>0))return'가격을 숫자로 입력해 주세요.';if(!c)return'현재가를 아직 받지 못했어요. 잠시 후 다시 눌러 주세요.';if(p===c)return'현재가와 다른 가격을 넣어 주세요.';if(S.alerts.some(a=>a.on&&a.s===sy&&a.p===p))return'같은 알림이 이미 있어요.';if(S.alerts.length>=50)return'알림은 50개까지 저장돼요. 지난 알림을 지워 주세요.';
-  S.alerts.unshift({s:sy,p,d:p>c?'up':'dn',on:true,at:0});save();fillA();draw();return''}
-function check(sy,c){for(const a of S.alerts)if(a.on&&a.s===sy&&(a.d==='up'?c>=a.p:c<=a.p)){a.on=false;a.at=Date.now();save();ring(`${KR[sy]||base(sy)} ${fmt(a.p)} ${a.d==='up'?'이상 도달':'이하 도달'} (현재 ${fmt(c)})`);fillA();draw()}}
+async function addAlert(sy,p){const c=tick[sy]?.c;if(!(p>0))return'가격을 숫자로 입력해 주세요.';if(!c)return'현재가를 아직 받지 못했어요. 잠시 후 다시 눌러 주세요.';if(p===c)return'현재가와 다른 가격을 넣어 주세요.';if(S.alerts.some(a=>a.on&&a.s===sy&&a.p===p))return'같은 알림이 이미 있어요.';if(S.alerts.length>=50)return'알림은 50개까지 저장돼요. 지난 알림을 지워 주세요.';
+  const a={id:newId(),s:sy,p,d:p>c?'up':'dn',on:true,at:0};if(SV)return op(put(a));S.alerts.unshift(a);save();fillA();draw();return''}
+function check(sy,c){for(const a of S.alerts)if(a.on&&a.s===sy&&(a.d==='up'?c>=a.p:c<=a.p)){a.on=false;a.at=Date.now();save();ring(said(a,c));if(SV)op({op:'hit',id:a.id,px:c});fillA();draw()}}
+const said=(a,c)=>`${KR[a.s]||base(a.s)} ${fmt(a.p)} ${a.d==='up'?'이상':'이하'} 도달${c?` (${fmt(c)})`:''}`;
+
+/* ---------- 화면이 꺼져도 오는 알림: 서버 연결 ---------- */
+/* 연결하면 서버의 알림 목록이 기준이 되고, 이 화면은 그 목록을 따라간다 */
+let SV=null,SI=null,svErr='',svSeq=0,shown='';
+try{const v=JSON.parse(localStorage.getItem('mychart-srv')||'null');if(v&&typeof v.u==='string'&&typeof v.t==='string')SV=v}catch{}
+const canPush=()=>isSecureContext&&location.protocol.startsWith('http')&&'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
+const put=a=>({op:'put',a:{id:a.id,s:a.s,n:KR[a.s]||base(a.s),p:a.p,d:a.d,on:true,ref:tick[a.s]?.c||0}});
+async function srv(path,body,v=SV){const c=new AbortController(),id=setTimeout(()=>c.abort(),12000);let r,j;
+  try{r=await fetch(v.u+path,{method:body?'POST':'GET',signal:c.signal,headers:{...(v.t?{authorization:'Bearer '+v.t}:{}),...(body?{'content-type':'application/json'}:{})},body:body&&JSON.stringify(body)});j=await r.json()}catch{throw Error('알림 서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.')}finally{clearTimeout(id)}
+  if(!r.ok)throw Error(j.e||'알림 서버 오류 '+r.status);return j}
+function take(j){SI=j;svErr='';S.alerts=j.al.filter(a=>!a.test&&okSym(a.s)&&a.p>0).map(a=>({id:a.id,s:a.s,p:a.p,d:a.d==='dn'?'dn':'up',on:a.on===true,at:+a.at||0}));save();
+  const L=j.al.filter(a=>a.pend),k=L.map(a=>a.id+a.at).join();if(k&&k!==shown&&$('#ring').hidden){rung=[];for(const a of L)ring(a.test?'시험 알림이 도착했어요':said(a,+a.px))}else if(!k&&shown)hush();shown=k;
+  if(S.alerts.some(a=>a.on&&!tick[a.s]))quotes();fillA();draw()}
+async function op(b){if(!SV)return'';const n=++svSeq;try{const j=await srv('/op',b);if(n===svSeq)take(j);else sync();return''}catch(e){svErr=e.message;fillA();return e.message}}
+async function sync(){if(!SV)return;const n=svSeq;try{const j=await srv('/state');if(n===svSeq&&SV)take(j)}catch(e){svErr=e.message;fillA()}}
+async function subscribe(key){const g=await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;(await caches.open('srv')).put('url',new Response(SV.u));
+  let q=await g.pushManager.getSubscription(),old;const same=q&&btoa(String.fromCharCode(...new Uint8Array(q.options.applicationServerKey||[]))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')===key;
+  if(q&&!same){old=q.endpoint;await q.unsubscribe();q=null}q||=await g.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});return op({op:'sub',sub:q.toJSON(),old})}
+async function link(u,pw){if(!canPush())return'크롬에서 웹 주소로 열어야 쓸 수 있어요.';
+  const ask=Notification.requestPermission();u=u.trim().replace(/\/+$/,'');if(!/^https?:/.test(u))u='https://'+u;try{const x=new URL(u);if(x.protocol!=='https:'&&x.hostname!=='localhost')throw 0;u=x.origin}catch{return'서버 주소를 다시 확인해 주세요.'}
+  if(await ask!=='granted')return'알림 권한이 꺼져 있어요. 주소창 왼쪽 아이콘 → 권한 → 알림을 허용해 주세요.';
+  try{const i=await srv('/',null,{u});if(i.app!=='my-chart-alert')throw Error('차트 알림 서버 주소가 아니에요.');const t=(await srv('/login',{pw},{u})).token,mine=S.alerts.filter(a=>a.on);SV={u,t};
+    const j=await srv('/state'),e=await subscribe(j.key);if(e)throw Error(e);
+    for(const a of mine)if(!S.alerts.some(b=>b.on&&b.s===a.s&&b.p===a.p)){const m=await op(put(a));if(m)throw Error(m)}
+    localStorage.setItem('mychart-srv',JSON.stringify(SV));panel();return''}catch(e){SV=null;SI=null;return e.name==='AbortError'||/push service|Registration failed/i.test(e.message)?'이 브라우저에서 알림 등록이 안 됐어요. 크롬에서 다시 해 주세요.':e.message}}
+async function unlink(){try{const q=await(await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();if(q){await srv('/op',{op:'unsub',endpoint:q.endpoint});await q.unsubscribe()}}catch{}SV=null;SI=null;shown='';try{localStorage.removeItem('mychart-srv')}catch{}panel()}
+async function resume(){if(!SV)return;await sync();if(SI&&canPush()&&Notification.permission==='granted')try{const m=await subscribe(SI.key);if(m)svErr=m}catch{svErr='이 기기의 알림 등록이 풀렸어요. 연결을 해제하고 다시 연결해 주세요.';fillA()}}
+if('serviceWorker'in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='alert')openAlert();sync()});
+const openAlert=()=>{tab='a';$('aside').classList.remove('shut');nav();panel()};
+setInterval(()=>{if(SV&&!document.hidden)sync()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+function fillS(){const el=$('#svs');if(!el||!SV)return;const L=[];if(Notification.permission!=='granted')L.push('이 기기의 알림 권한이 꺼져 있어요. 폰 설정에서 켜 주세요.');if(svErr)L.push(svErr);if(SI){if(!SI.subs)L.push('알림 받을 기기가 없어요. 연결을 해제하고 다시 연결해 주세요.');else if(SI.err)L.push(SI.err);if(Date.now()-SI.beat>4*6e4)L.push('서버가 아직 시세를 확인하지 않았어요. 몇 분 뒤에도 같으면 알려 주세요.');if(SI.bad.length)L.push(SI.bad.map(x=>KR[x]||base(x)).join(', ')+' 시세를 서버가 받지 못하고 있어요. 이 종목은 울리지 않을 수 있어요.')}
+  el.className=L.length?'bad':'ok';el.textContent=L.length?L.join(' '):SI?`켜짐 · 서버가 ${dt(SI.beat,1).slice(5,10)} ${p2(new Date(SI.beat).getHours())}:${p2(new Date(SI.beat).getMinutes())}에 시세 확인`:'확인 중…'}
+
 function ring(t){rung.push(t);$('#ring div').textContent=rung.slice(-3).join(' / ');$('#ring').hidden=false;document.title='🔔 '+t;
-  try{if('Notification'in window&&Notification.permission==='granted')new Notification('가격 알림',{body:t})}catch{}
+  if(!SV)try{if('Notification'in window&&Notification.permission==='granted')new Notification('가격 알림',{body:t})}catch{}
   clearInterval(ringT);let n=0;beep();ringT=setInterval(()=>{if(++n>=20)clearInterval(ringT);else beep()},3000)}
-$('#ring button').onclick=()=>{clearInterval(ringT);rung=[];$('#ring').hidden=true;document.title=TITLE};
+const hush=()=>{clearInterval(ringT);rung=[];$('#ring').hidden=true;document.title=TITLE};
+$('#ring button').onclick=async()=>{hush();if(!SV)return;const m=await op({op:'ack'});if(m)return;try{for(const n of await(await navigator.serviceWorker.getRegistration())?.getNotifications({tag:'price'})||[])n.close()}catch{}};
 addEventListener('pointerdown',unlock);addEventListener('keydown',unlock);
 async function awake(){try{if(S.awake&&!document.hidden){if(!lock||lock.released)lock=await navigator.wakeLock.request('screen');if(!S.awake){lock.release();lock=null}}else if(!S.awake&&lock){await lock.release();lock=null}}catch{lock=null}}
 document.addEventListener('visibilitychange',awake);
 function hint(){const h=$('#hint');if(h)h.textContent=ac?.state==='running'?'':'소리를 켜려면 화면을 한 번 눌러 주세요.'}
-function fillA(){const el=$('#al');if(!el)return;hint();el.innerHTML=S.alerts.length?S.alerts.map((a,i)=>`<div class="row w al ${a.on?'':'off'}"><span><b>${base(a.s)} ${fmt(a.p)} ${a.d==='up'?'이상':'이하'}</b><small>${a.on?'기다리는 중':a.at?dt(a.at,1)+(S.tf==='1d'?' '+p2(new Date(a.at).getHours())+':'+p2(new Date(a.at).getMinutes()):'')+' 도달':'꺼짐'}</small></span><button class="btn" data-t="${i}">${a.on?'끄기':'다시 켜기'}</button><button data-z="${i}" aria-label="알림 삭제">✕</button></div>`).join(''):'<p>아직 알림이 없어요.</p>'}
+function fillA(){const el=$('#al');if(!el)return;hint();fillS();el.innerHTML=S.alerts.length?S.alerts.map((a,i)=>`<div class="row w al ${a.on?'':'off'}"><span><b>${base(a.s)} ${fmt(a.p)} ${a.d==='up'?'이상':'이하'}</b><small>${a.on?'기다리는 중':a.at?dt(a.at,1)+(S.tf==='1d'?' '+p2(new Date(a.at).getHours())+':'+p2(new Date(a.at).getMinutes()):'')+' 도달':'꺼짐'}</small></span><button class="btn" data-t="${i}">${a.on?'끄기':'다시 켜기'}</button><button data-z="${i}" aria-label="알림 삭제">✕</button></div>`).join(''):'<p>아직 알림이 없어요.</p>'}
 
 /* ---------- 지표 ---------- */
 const sma=(a,n)=>{let s=0;return a.map((x,i)=>{s+=x;if(i>=n)s-=a[i-n];return i>=n-1?s/n:NaN})};
@@ -345,7 +385,7 @@ $('#tfs').onclick=e=>{const k=e.target.dataset.k;if(k&&k!==S.tf){S.tf=k;save();t
 function tools(){$('#tools').innerHTML=TOOLS.map(([k,n,p])=>`<button data-k="${k}" class="${k===tool||k==='mag'&&S.mag?'on':''}" ${k==='undo'&&!undo.length||k==='clr'&&!D().length?'disabled':''}><svg viewBox="0 0 24 24"><path d="${p}"/></svg>${n}</button>`).join('')}
 $('#tools').onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(!k)return;if(k==='mag'){S.mag=!S.mag;save()}else if(k==='undo')back();else if(k==='clr'){snap();S.draws[S.sym]=[];sel=-1;save();showSel()}else{tool=k;temp=null;sel=-1;showSel()}tools();draw()};
 function showSel(){const q=D()[sel],el=$('#sel');el.hidden=!q;if(q)el.innerHTML=COL.map((c,i)=>`<button data-c="${i}" class="${q.c===i?'cur':''}" aria-label="색 ${i+1}"><i style="background:${c}"></i></button>`).join('')+(q.k==='h'?'<button data-al="1">알림</button>':'')+'<button data-x="1">삭제</button>'}
-$('#sel').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.al){const m=addAlert(S.sym,+D()[sel].a.p.toFixed(8));b.textContent=m?'추가 안 됨':'추가됨';b.title=m}else if(b.dataset.x)del();else{snap();D()[sel].c=+b.dataset.c;save();showSel();tools();draw()}};
+$('#sel').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.al){b.textContent='추가 중';addAlert(S.sym,+D()[sel].a.p.toFixed(8)).then(m=>{b.textContent=m?'추가 안 됨':'추가됨';b.title=m})}else if(b.dataset.x)del();else{snap();D()[sel].c=+b.dataset.c;save();showSel();tools();draw()}};
 $('#now').onclick=()=>{V.right=B.length-1+Math.min(8,60/V.bw);draw()};
 const TABS=[['w','종목'],['i','지표'],['s','전략'],['a','알림'],['b','백업']];
 function nav(){$('nav').innerHTML=TABS.map(([k,n])=>`<button data-k="${k}" class="${k===tab?'on':''}">${n}</button>`).join('')}
@@ -363,7 +403,7 @@ function panel(soft){const p=$('#panel');if(soft&&tab==='w')return fillQ();if(so
   if(tab==='s'){const q=S.st;p.innerHTML=`<label class="row">전략<select id="ty"><option value="ma">이평선 돌파</option><option value="cross">골든크로스</option><option value="rsi">RSI 반등</option></select></label><p>${{ma:'종가가 이평선을 위로 뚫으면 매수, 아래로 뚫으면 매도',cross:'짧은 이평선이 긴 이평선을 위로 뚫으면 매수, 아래로 뚫으면 매도',rsi:'RSI가 매수 기준을 위로 회복하면 매수, 매도 기준에 닿으면 매도'}[q.type]}</p>`
     +(q.type==='rsi'?nu('st.lo','매수 기준 RSI',q.lo)+nu('st.hi','매도 기준 RSI',q.hi):nu('st.n',q.type==='ma'?'이평 기간':'짧은 이평',q.n)+(q.type==='cross'?nu('st.m','긴 이평',q.m):''))
     +nu('st.stop','손절 % (0은 사용 안 함)',q.stop,.5)+nu('st.fee','수수료 % (한 번 거래)',q.fee,.01)+'<div id="bt"></div>';$('#ty').value=q.type;fillBT()}
-  if(tab==='a'){const c=tick[S.sym]?.c;p.innerHTML=`<form id="af"><label class="row">종목<select id="as">${syms().map(x=>`<option value="${x}">${base(x)}</option>`).join('')}</select></label><label class="row">가격 (USDT)<input type="number" inputmode="decimal" step="any" id="ap" style="width:150px" value="${c||''}"></label><div class="row">${[-5,-3,3,5].map(x=>`<button type="button" class="btn" style="flex:1;padding:0" data-pc="${x}">${x>0?'+':''}${x}%</button>`).join('')}</div><button class="on" style="width:100%;margin-top:6px">알림 추가</button></form><p id="ae" role="status"></p><p id="hint"></p><h2>내 알림</h2><div id="al"></div><h2>울리는 방법</h2>${navigator.wakeLock?`<label class="row">화면 꺼짐 막기<input type="checkbox" id="aw" ${S.awake?'checked':''}></label>`:''}<div class="row"><button class="btn" id="at">소리 시험</button>${'Notification'in window&&Notification.permission==='default'&&matchMedia('(pointer:fine)').matches?'<button class="btn" id="an">PC 알림창 허용</button>':''}</div><p>이 화면이 열려 있을 때만 울립니다. 화면을 끄거나 다른 앱으로 가면 늦거나 울리지 않을 수 있어요.</p>`;$('#as').value=S.sym;fillA()}
+  if(tab==='a'){const c=tick[S.sym]?.c;p.innerHTML=`<form id="af"><label class="row">종목<select id="as">${syms().map(x=>`<option value="${x}">${base(x)}</option>`).join('')}</select></label><label class="row">가격 (USDT)<input type="number" inputmode="decimal" step="any" id="ap" style="width:150px" value="${c||''}"></label><div class="row">${[-5,-3,3,5].map(x=>`<button type="button" class="btn" style="flex:1;padding:0" data-pc="${x}">${x>0?'+':''}${x}%</button>`).join('')}</div><button class="on" style="width:100%;margin-top:6px">알림 추가</button></form><p id="ae" role="status"></p><p id="hint"></p><h2>내 알림</h2><div id="al"></div><div id="srv"><h2>화면이 꺼져도 알림 받기</h2>${SV?'<p id="svs"></p><div class="row"><button class="btn" id="sx">화면 끄고 시험</button><button class="btn" id="su">연결 해제</button></div><p id="sm" role="status">가격에 닿으면 1~2분 안에 폰 알림이 오고, 확인을 누를 때까지 다시 울립니다.</p>':canPush()?'<form id="sf"><input type="text" id="sa" inputmode="url" autocapitalize="none" autocomplete="off" placeholder="서버 주소 (…workers.dev)" aria-label="서버 주소"><input type="password" id="sp" autocomplete="current-password" placeholder="비밀번호 (8자 이상)" aria-label="비밀번호" style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px"><button class="on" style="width:100%;margin-top:4px">연결하고 알림 켜기</button></form><p id="sm" role="status">처음 연결할 때 넣은 비밀번호가 이 서버의 비밀번호가 됩니다.</p>':'<p>크롬에서 웹 주소로 열면 쓸 수 있어요.</p>'}</div><h2>화면이 열려 있을 때</h2>${navigator.wakeLock?`<label class="row">화면 꺼짐 막기<input type="checkbox" id="aw" ${S.awake?'checked':''}></label>`:''}<div class="row"><button class="btn" id="at">소리 시험</button>${!SV&&'Notification'in window&&Notification.permission==='default'&&matchMedia('(pointer:fine)').matches?'<button class="btn" id="an">PC 알림창 허용</button>':''}</div>${SV?'':'<p>서버를 연결하기 전에는 이 화면이 열려 있을 때만 울립니다.</p>'}`;$('#as').value=S.sym;fillA()}
   if(tab==='b')p.innerHTML=`<h2>저장 상태</h2><p>${canSave?'그린 선과 설정은 이 브라우저에 자동 저장됩니다. 방문 기록을 지우면 함께 사라질 수 있어요.':'이 환경에서는 자동 저장이 되지 않습니다. 닫기 전에 아래 내용을 복사해 두세요.'}</p><h2>내보내기·가져오기</h2><textarea id="tx" spellcheck="false" aria-label="백업 내용"></textarea><div class="row"><button class="btn" id="ex">내보내기</button><button class="btn" id="im">가져오기</button></div><p id="bm">내보내기를 누르면 백업 글자가 나옵니다. 다른 기기에서 붙여넣고 가져오기를 누르세요.</p>`}
 function fillQ(){for(const el of document.querySelectorAll('[data-q]')){const q=tick[el.dataset.q];if(!q)continue;const r=(q.c/q.o-1)*100;el.textContent=fmt(q.c);const s=document.createElement('small');s.textContent=isNaN(r)?'':pct(r);s.className=cls(r);el.append(s)}}
 function fillBT(){const el=$('#bt');if(!el)return;if(!BT){el.innerHTML='<p>시세를 불러오면 결과가 나옵니다.</p>';return}const b=BT;
@@ -377,14 +417,16 @@ pn.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(d.s){if(d.s!==S.sym){S.sym=d.s;save();tools();panel();load()}if(innerWidth<=860)$('aside').classList.add('shut')}
   if(d.r){if(S.watch.length<2)return $('#am').textContent='종목은 하나 이상 있어야 해요.';S.watch=S.watch.filter(x=>x!==d.r);if(S.sym===d.r){S.sym=S.watch[0];save();load()}else save();panel()}
   if(d.pc){const c=tick[$('#as').value]?.c;if(c)$('#ap').value=+(c*(1+d.pc/100)).toFixed(dec(c))}
-  if(d.t){const a=S.alerts[d.t];if(a.on){a.on=false;a.at=0}else{const c=tick[a.s]?.c;if(!c||c===a.p){$('#ae').textContent='현재가를 확인한 뒤 다시 눌러 주세요.';if(!c)connectFor(a.s);return}a.on=true;a.at=0;a.d=a.p>c?'up':'dn';connect()}save();fillA();draw()}
-  if(d.z){S.alerts.splice(d.z,1);save();fillA();draw()}
+  if(d.t){const a=S.alerts[d.t];if(a.on){if(SV)op({op:'off',id:a.id});else{a.on=false;a.at=0}}else{const c=tick[a.s]?.c;if(!c||c===a.p){$('#ae').textContent='현재가를 확인한 뒤 다시 눌러 주세요.';if(!c)connectFor(a.s);return}const z={...a,on:true,at:0,d:a.p>c?'up':'dn'};if(SV)op(put(z)).then(m=>{if(m&&$('#ae'))$('#ae').textContent=m;else connect()});else{Object.assign(a,z);connect()}}if(!SV){save();fillA();draw()}}
+  if(d.z){if(SV)op({op:'del',id:S.alerts[d.z].id});else{S.alerts.splice(d.z,1);save();fillA();draw()}}
+  if(b.id==='sx')op({op:'test'}).then(m=>{$('#sm').textContent=m||'지금 폰 화면을 끄세요. 15초 뒤 시험 알림이 옵니다.'});
+  if(b.id==='su'){b.disabled=true;unlink()}
   if(b.id==='at')beep();
   if(b.id==='an')Notification.requestPermission().then(x=>{b.textContent=x==='granted'?'허용됨':'허용되지 않음'});
   if(b.id==='mo'){b.textContent='불러오는 중…';more()}
   if(b.id==='ex'){$('#tx').value=JSON.stringify(S);$('#tx').select();const m=$('#bm');(navigator.clipboard?.writeText($('#tx').value)||Promise.reject()).then(()=>m.textContent='복사했습니다.',()=>m.textContent='위 글자를 길게 눌러 복사하세요.')}
-  if(b.id==='im'){try{const o=JSON.parse($('#tx').value);if(!Array.isArray(o?.watch))throw 0;S=clean(o);save();tfs();load();panel();$('#bm').textContent='가져왔습니다.'}catch{$('#bm').textContent='백업 내용이 올바르지 않아요.'}}});
-pn.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='af'){const v=$('#as').value,m=addAlert(v,+$('#ap').value);$('#ae').textContent=m||'추가했어요.';}});
+  if(b.id==='im'){try{const o=JSON.parse($('#tx').value);if(!Array.isArray(o?.watch))throw 0;S=clean(o);save();tfs();load();panel();$('#bm').textContent='가져왔습니다.'+(SV?' 가격 알림은 서버에 있는 목록을 그대로 씁니다.':'');sync()}catch{$('#bm').textContent='백업 내용이 올바르지 않아요.'}}});
+pn.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='af'){$('#ae').textContent='추가 중…';addAlert($('#as').value,+$('#ap').value).then(m=>{const q=$('#ae');if(q)q.textContent=m||'추가했어요.'});return}if(e.target.id==='sf'){const b=e.target.querySelector('button');b.disabled=true;$('#sm').textContent='연결 중…';link($('#sa').value,$('#sp').value).then(m=>{b.disabled=false;const q=$('#sm');if(m&&q)q.textContent=m})}});
 pn.addEventListener('input',e=>{if(e.target.id==='ad'){$('#am').textContent='';find()}});
 pn.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(d.i){S.ind[d.i]=t.checked;css();save();calc()}
   if(d.n){const[a,k]=d.n.split('.');if(t.value!=='')S[a][k]=+t.value;S=clean(S);t.value=S[a][k];save();calc()}
@@ -393,7 +435,7 @@ pn.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(d.i){S.ind[d.i]
   if(t.id==='ty'){S.st.type=t.value;save();calc();panel()}});
 const css=()=>{document.documentElement.style.setProperty('--up',upC());document.documentElement.style.setProperty('--dn',dnC())};
 const ro=new ResizeObserver(()=>{const r=devicePixelRatio||1,b=$('#wrap').getBoundingClientRect();W=b.width;H=b.height;cv.width=W*r;cv.height=H*r;cancelAnimationFrame(raf);raf=0;paint()});ro.observe($('#wrap'));
-tfs();tools();nav();restore().then(()=>{css();tfs();tools();panel();load();awake()});
+tfs();tools();nav();restore().then(()=>{css();tfs();tools();panel();load();awake();if(location.hash==='#alert')openAlert();resume()});
 }
 </script>
 </body>

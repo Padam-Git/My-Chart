@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#12110f">
-<meta name="app-version" content="2026.12.17-2">
+<meta name="app-version" content="2026.12.17-3">
 <title>나만의 차트</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -20,14 +20,19 @@ button{background:none;border:0;border-radius:8px;min-height:40px;padding:0 12px
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 button.on{background:var(--acc);color:#1a1608;font-weight:700}
 .up{color:var(--up)}.dn{color:var(--dn)}
-header{display:flex;align-items:baseline;gap:10px;padding:8px 14px 2px;flex-wrap:wrap}
-h1{font-size:18px;margin:0}
-#px{font-size:24px;font-weight:700;line-height:1.2}
-#st{margin-left:auto;font-size:13px;color:var(--mute)}
-#st::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#888;margin-right:6px}
-#st.live::before{background:#43c78a}#st.bad::before{background:var(--up)}
-#tfs{display:flex;gap:2px;padding:2px 8px;overflow-x:auto;border-bottom:1px solid var(--line)}
-#tfs button{flex:1 0 64px;max-width:150px}
+/* 맨 위 한 줄: 왼쪽에 종목·가격·연결 상태, 오른쪽에 봉 선택 */
+header{display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;height:44px;flex:none;border-bottom:1px solid var(--line)}
+#hd{flex:1;line-height:1.25}#hd>div{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+h1{font-size:13px;font-weight:500;margin:0;overflow:hidden;text-overflow:ellipsis}
+#px{font-size:17px;font-weight:700}#ch{font-size:12px}#ch i{font-style:normal;color:var(--mute)}
+#st{flex:none;font-size:12px;color:var(--mute)}
+#st::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#888;margin-right:4px}
+#st.live::before{background:#43c78a}#st.bad::before{background:var(--up)}#st.bad{color:var(--up)}
+#tfs{flex:none;display:flex}
+#tfs button{height:44px;min-height:0;padding:0 2px;display:grid;place-items:center;background:none;color:var(--mute)}
+#tfs span{display:block;height:24px;line-height:24px;min-width:32px;padding:0 7px;border-radius:7px;font-size:13px;text-align:center}
+#tfs .on span{background:var(--acc);color:#1a1608}
+@media(max-width:599px){#st.live b,#ch i{display:none}}
 main{flex:1;display:flex;min-height:0}
 #tools{display:flex;flex-direction:column;gap:2px;padding:6px 4px;border-right:1px solid var(--line);overflow:auto;flex:none}
 #tools button{width:60px;min-height:50px;padding:4px 0;font-size:12px;display:grid;justify-items:center;align-content:center;gap:2px;line-height:1.1}
@@ -101,8 +106,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 2px;t
 <body>
 <div id="ring" role="alert" hidden><div></div><button>확인</button></div>
 <button id="upd" hidden>새 버전이 있어요 · 업데이트</button>
-<header><h1 id="nm">BTC</h1><span id="px">–</span><span id="ch"></span><span id="st">연결 중</span></header>
-<div id="tfs"></div>
+<header><div id="hd"><div><h1 id="nm">BTC</h1><span id="st" role="status"><b>연결 중</b></span></div><div><span id="px">–</span><span id="ch"></span></div></div><div id="tfs" role="group" aria-label="봉 선택"></div></header>
 <main>
 <div id="tools"></div>
 <div id="wrap"><canvas id="cv" aria-label="캔들 차트"></canvas>
@@ -112,7 +116,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 2px;t
 <script>
 {
 const $=s=>document.querySelector(s),REST='https://data-api.binance.vision/api/v3/',WS='wss://data-stream.binance.vision/stream?streams=';
-const TF={'4h':[144e5,'4시간봉'],'1d':[864e5,'일봉'],'1w':[6048e5,'주봉'],'1M':[26298e5,'월봉']};/* 월봉 길이는 평균값 */
+const TF={'4h':[144e5,'4시간봉','4시간'],'1d':[864e5,'일봉','일'],'1w':[6048e5,'주봉','주'],'1M':[26298e5,'월봉','월']};/* 월봉 길이는 평균값 */
 const FREST='https://fapi.binance.com/fapi/v1/',FWS='wss://fstream.binance.com/market/stream?streams=';
 /* 코인은 'BTC', 주식·원자재 연동 선물은 'F:TSLA'로 구분 */
 const KR={BTC:'비트코인',ETH:'이더리움',XRP:'리플',SOL:'솔라나',DOGE:'도지코인',ADA:'에이다',BNB:'비앤비',TRX:'트론',LINK:'체인링크',AVAX:'아발란체',SUI:'수이',DOT:'폴카닷',LTC:'라이트코인',BCH:'비트코인캐시',SHIB:'시바이누',PEPE:'페페',XLM:'스텔라루멘',HBAR:'헤데라',NEAR:'니어프로토콜',UNI:'유니스왑',AAVE:'에이브',ETC:'이더리움클래식',ATOM:'코스모스',APT:'앱토스',ARB:'아비트럼',WLD:'월드코인',ONDO:'온도파이낸스',TON:'톤코인',SEI:'세이',FIL:'파일코인',
@@ -164,7 +168,7 @@ const bar=k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]});
 async function api(q,f=false){const c=new AbortController(),id=setTimeout(()=>c.abort(),12000);
   try{const r=await fetch((f?FREST:REST)+q,{signal:c.signal});if(!r.ok){const e=Error('HTTP '+r.status);e.status=r.status;throw e}return await r.json()}finally{clearTimeout(id)}}
 const kl=(end)=>api(`klines?symbol=${pair(S.sym)}&interval=${S.tf}&limit=1000`+(end?'&endTime='+end:''),isF(S.sym));
-function status(t,c){$('#st').textContent=t;$('#st').className=c||''}
+function status(t,c){const b=document.createElement('b');b.style.fontWeight=400;b.textContent=t;$('#st').replaceChildren(b);$('#st').setAttribute('aria-label',t);$('#st').className=c||''}
 function say(t,retry){const m=$('#msg');m.hidden=!t;m.textContent=t||'';if(retry){m.append(document.createElement('br'));const b=document.createElement('button');b.textContent='다시 시도';b.onclick=load;m.append(b)}}
 async function load(){const g=++gen;B=[];I={};BT=null;sel=-1;temp=null;undo=[];cross=null;noMore=false;older=false;showSel();say('시세를 불러오는 중…');head();draw();connect();
   try{const k=await kl();if(g!==gen)return;B=k.map(bar);noMore=k.length<1000;V.right=B.length-1+Math.min(8,60/V.bw);say(B.length?'':'아직 시세가 없는 종목이에요.');calc();tools();panel(true)}
@@ -309,7 +313,7 @@ function paint(){const r=devicePixelRatio||1;g.setTransform(r,0,0,r,0,0);g.clear
   g.font='12px "Noto Sans KR","Noto Sans CJK KR",sans-serif';g.textBaseline='middle';plotW=W-AX;
   V.right=Math.max(Math.min(5,B.length),Math.min(B.length-1+plotW/V.bw*.7,V.right));
   M.i0=Math.max(0,Math.floor(iX(0)));M.i1=Math.min(B.length-1,Math.ceil(iX(plotW)));if(M.i0<40)more();
-  const subs=['rsi','macd','adx','mo','atr'].filter(k=>S.ind[k]),sh=Math.min(110,H*.17,H*.5/subs.length),bot=H-24;
+  const subs=['rsi','macd','adx','mo','atr'].filter(k=>S.ind[k]),sh=Math.max(Math.min(38,H*.1),Math.min(110,H*.17,H*.25/subs.length)),bot=H-24;
   M.top=30;M.bot=bot-subs.length*sh;M.h=M.bot-M.top-8;
   let hi=-1/0,lo=1/0,vm=0;for(let i=M.i0;i<=M.i1;i++){const b=B[i];hi=Math.max(hi,b.h);lo=Math.min(lo,b.l);vm=Math.max(vm,b.v);if(S.ind.bb&&I.up[i]){hi=Math.max(hi,I.up[i]);lo=Math.min(lo,I.lo[i])}if(I.du?.[i]){hi=Math.max(hi,I.du[i]);lo=Math.min(lo,I.dl[i])}const z=I.tr&&(I.tr.up[i]||I.tr.dn[i]);if(z){hi=Math.max(hi,z);lo=Math.min(lo,z)}}
   const pad=(hi-lo)*.07||hi*.01;M.hi=hi+pad;M.lo=lo-pad*(S.ind.vol?2.2:1);
@@ -402,9 +406,9 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now(
 setInterval(()=>{if(!document.hidden)update(false)},18e5);
 
 /* ---------- 화면 ---------- */
-function head(){$('#nm').textContent=(KR[S.sym]?KR[S.sym]+' ':'')+base(S.sym);const q=tick[S.sym];$('#px').textContent=q?fmt(q.c):'–';const r=q?(q.c/q.o-1)*100:NaN;$('#ch').textContent=isNaN(r)?'':pct(r)+' 24h';$('#ch').className=$('#px').className=isNaN(r)?'':cls(r)}
-function tfs(){$('#tfs').innerHTML=Object.entries(TF).map(([k,v])=>`<button data-k="${k}" class="${k===S.tf?'on':''}">${v[1]}</button>`).join('')}
-$('#tfs').onclick=e=>{const k=e.target.dataset.k;if(k&&k!==S.tf){S.tf=k;save();tfs();load()}};
+function head(){$('#nm').textContent=(KR[S.sym]?KR[S.sym]+' ':'')+base(S.sym);const q=tick[S.sym];$('#px').textContent=q?fmt(q.c):'–';const r=q?(q.c/q.o-1)*100:NaN;$('#ch').innerHTML=isNaN(r)?'':pct(r)+' <i>24h</i>';$('#ch').className=$('#px').className=isNaN(r)?'':cls(r)}
+function tfs(){$('#tfs').innerHTML=Object.entries(TF).map(([k,v])=>`<button data-k="${k}" class="${k===S.tf?'on':''}" aria-label="${v[1]}" aria-pressed="${k===S.tf}"><span>${v[2]}</span></button>`).join('')}
+$('#tfs').onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(k&&k!==S.tf){S.tf=k;save();tfs();load()}};
 function tools(){$('#tools').innerHTML=TOOLS.map(([k,n,p])=>`<button data-k="${k}" class="${k===tool||k==='mag'&&S.mag?'on':''}" ${k==='undo'&&!undo.length||k==='clr'&&!D().length?'disabled':''}><svg viewBox="0 0 24 24"><path d="${p}"/></svg>${n}</button>`).join('')}
 $('#tools').onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(!k)return;if(k==='mag'){S.mag=!S.mag;save()}else if(k==='undo')back();else if(k==='clr'){snap();S.draws[S.sym]=[];sel=-1;save();showSel()}else{tool=k;temp=null;sel=-1;showSel()}tools();draw()};
 function showSel(){const q=D()[sel],el=$('#sel');el.hidden=!q;if(q)el.innerHTML=COL.map((c,i)=>`<button data-c="${i}" class="${q.c===i?'cur':''}" aria-label="색 ${i+1}"><i style="background:${c}"></i></button>`).join('')+(q.k==='h'?'<button data-al="1">알림</button>':'')+'<button data-x="1">삭제</button>'}

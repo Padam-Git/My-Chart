@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#12110f">
-<meta name="app-version" content="2026.12.17-4">
+<meta name="app-version" content="2026.12.25-1">
 <title>나만의 차트</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -127,13 +127,14 @@ const FREST='https://fapi.binance.com/fapi/v1/',FWS='wss://fstream.binance.com/m
 /* 코인은 'BTC', 주식·원자재 연동 선물은 'F:TSLA'로 구분 */
 const KR={BTC:'비트코인',ETH:'이더리움',XRP:'리플',SOL:'솔라나',DOGE:'도지코인',ADA:'에이다',BNB:'비앤비',TRX:'트론',LINK:'체인링크',AVAX:'아발란체',SUI:'수이',DOT:'폴카닷',LTC:'라이트코인',BCH:'비트코인캐시',SHIB:'시바이누',PEPE:'페페',XLM:'스텔라루멘',HBAR:'헤데라',NEAR:'니어프로토콜',UNI:'유니스왑',AAVE:'에이브',ETC:'이더리움클래식',ATOM:'코스모스',APT:'앱토스',ARB:'아비트럼',WLD:'월드코인',ONDO:'온도파이낸스',TON:'톤코인',SEI:'세이',FIL:'파일코인',
 'F:TSLA':'테슬라','F:NVDA':'엔비디아','F:AAPL':'애플','F:AMZN':'아마존','F:GOOGL':'구글 알파벳','F:META':'메타','F:MSFT':'마이크로소프트','F:MSTR':'스트래티지','F:COIN':'코인베이스','F:INTC':'인텔','F:PLTR':'팔란티어','F:HOOD':'로빈후드','F:CRCL':'서클','F:AMD':'에이엠디','F:AVGO':'브로드컴','F:TSM':'TSMC 대만반도체','F:NFLX':'넷플릭스','F:ORCL':'오라클','F:MU':'마이크론','F:SNDK':'샌디스크','F:SPY':'S&P500 ETF','F:QQQ':'나스닥100 ETF','F:SAMSUNG':'삼성전자','F:SKHYNIX':'SK하이닉스','F:HYUNDAI':'현대차','F:NAVER':'네이버','F:SAMSUNGEM':'삼성전기','F:KODEX200':'코스피200 ETF','F:XAU':'금','F:XAG':'은'};
-const isF=s=>s.startsWith('F:'),base=s=>isF(s)?s.slice(2):s,pair=s=>base(s)+'USDT',esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),nm=s=>esc(KR[s]||(isF(s)?'주식·원자재':'코인'));
+/* 실제 주식(한국투자증권, 서버 경유): K: 국내, N: 나스닥, Y: 뉴욕, A: 아멕스 */
+const isF=s=>s.startsWith('F:'),isK=s=>/^[KNYA]:/.test(s),won=s=>s.startsWith('K:'),base=s=>s.replace(/^[A-Z]:/,''),nick=s=>KR[s]||S.names[s]||'',lb=s=>esc(won(s)&&nick(s)||base(s)),cur=s=>won(s)?'원':isK(s)?'달러':'USDT',pair=s=>base(s)+'USDT',esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),nm=s=>isK(s)?won(s)?base(s)+' · 국내주식':esc(nick(s))+' · 미국주식':esc(KR[s]?KR[s]+(isF(s)?' · 선물':''):isF(s)?'주식·원자재 선물':'코인');
 const COL=['#5fd0e6','#f3efe6','#43c78a','#c58cff'];
 const TOOLS=[['cur','이동','M5 3l6 16 2.500-6.500L20 10z'],['line','추세선','M4 19L20 5M4 19h.01M20 5h.01'],['h','수평선','M3 12h18'],['v','수직선','M12 3v18'],['box','박스','M4 6h16v12H4z'],['mag','자석','M6 4v8a6 6 0 0012 0V4M6 8h4M14 8h4M10 4v8a2 2 0 004 0V4M6 4h4M14 4h4'],['undo','되돌리기','M9 7L4 12l5 5M4 12h10a5 5 0 010 10'],['clr','전체삭제','M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13']];
-const DEF=()=>({sym:'BTC',tf:'1d',ver:4,watch:['BTC','ETH'],ind:{ma:true,mal:true,bb:false,dc:false,tr:false,vw:false,vol:true,macd:false,adx:false,mo:false,atr:false,sig:true,kr:true},per:{a:20,b:60,c:200,dc:20,trn:22,trm:3,mo:90},st:{type:'trend',n:20,m:60,tn:55,tx:20,tm:200,days:365,stop:15,fee:0.1},cal:{acc:1000,risk:1},mag:true,awake:false,alerts:[],draws:{}});
+const DEF=()=>({sym:'BTC',tf:'1d',ver:4,watch:['BTC','ETH'],ind:{ma:true,mal:true,bb:false,dc:false,tr:false,vw:false,vol:true,macd:false,adx:false,mo:false,atr:false,sig:true,kr:true},per:{a:20,b:60,c:200,dc:20,trn:22,trm:3,mo:90},st:{type:'trend',n:20,m:60,tn:55,tx:20,tm:200,days:365,stop:15,fee:0.1},cal:{acc:1000,risk:1},mag:true,awake:false,alerts:[],draws:{},names:{}});
 
 /* ---------- 저장 ---------- */
-const okSym=s=>typeof s==='string'&&/^(F:)?[A-Z0-9]{1,20}$/.test(s);
+const okSym=s=>typeof s==='string'&&/^((F:)?[A-Z0-9]{1,20}|K:[0-9A-Z]{6,7}|[NYA]:[A-Z0-9.\/]{1,12})$/.test(s);
 const newId=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
 function clean(o){const d=DEF();if(!o||typeof o!=='object')return d;
   const num=(v,a,b,f)=>Number.isFinite(+v)&&v!==''&&v!==null?Math.min(b,Math.max(a,+v)):f;
@@ -146,6 +147,7 @@ function clean(o){const d=DEF();if(!o||typeof o!=='object')return d;
   if(['trend','ma','cross'].includes(o.st?.type)&&o.ver>=4)d.st.type=o.st.type;if(!(o.ver>=4)){d.ind.mal=true;if(o.st)o={...o,st:{...o.st,stop:15}}}
   for(const[k,a,b]of[['n',2,400],['m',2,400],['tn',5,400],['tx',2,400],['tm',20,400],['days',0,3650]])d.st[k]=Math.round(num(o.st?.[k],a,b,d.st[k]));
   d.st.stop=num(o.st?.stop,0,90,5);d.st.fee=num(o.st?.fee,0,5,.1);d.cal.acc=num(o.cal?.acc,0,1e9,1000);d.cal.risk=num(o.cal?.risk,.1,20,1);
+  for(const s in o.names||{})if(okSym(s)&&isK(s)&&typeof o.names[s]==='string')d.names[s]=o.names[s].slice(0,40);
   d.mag=o.mag!==false;d.awake=o.awake===true;
   if(Array.isArray(o.alerts))d.alerts=o.alerts.filter(a=>a&&okSym(a.s)&&Number.isFinite(a.p)&&a.p>0&&['up','dn'].includes(a.d)).slice(0,50).map(a=>({id:/^[\w-]{8,40}$/.test(a.id)?a.id:newId(),s:a.s,p:a.p,d:a.d,on:a.on===true,at:Number.isFinite(a.at)?a.at:0}));
   for(const s in o.draws||{})if(okSym(s)&&Array.isArray(o.draws[s]))d.draws[s]=o.draws[s].filter(q=>q&&['line','h','v','box'].includes(q.k)&&[q.a?.t,q.a?.p,q.b?.t,q.b?.p].every(Number.isFinite)).map(q=>({k:q.k,a:{t:q.a.t,p:q.a.p},b:{t:q.b.t,p:q.b.p},c:COL[q.c]?+q.c:0}));
@@ -163,6 +165,7 @@ let B=[],I={},BT=null,tick={},V={right:0,bw:8},W=0,H=0,plotW=0,M={},cross=null,t
 const AX=76,D=()=>S.draws[S.sym]||(S.draws[S.sym]=[]);
 const dec=p=>{p=Math.abs(p);return p>=100?2:p>=1?4:p>=.01?5:8};
 const fmt=(p,d=dec(p))=>p.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const dcs=(s,p)=>won(s)?0:isK(s)?2:dec(p),fp=(s,p)=>fmt(p,dcs(s,p));
 const pct=x=>(x>0?'+':'')+x.toFixed(2)+'%',cls=x=>x>0?'up':x<0?'dn':'';
 const p2=x=>String(x).padStart(2,'0');
 const hm=t=>{const d=new Date(t);return p2(d.getMonth()+1)+'.'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes())};
@@ -173,26 +176,38 @@ const syms=()=>[...new Set([S.sym,...S.watch,...S.alerts.filter(a=>a.on).map(a=>
 const bar=k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]});
 async function api(q,f=false){const c=new AbortController(),id=setTimeout(()=>c.abort(),12000);
   try{const r=await fetch((f?FREST:REST)+q,{signal:c.signal});if(!r.ok){const e=Error('HTTP '+r.status);e.status=r.status;throw e}return await r.json()}finally{clearTimeout(id)}}
-const kl=(end)=>api(`klines?symbol=${pair(S.sym)}&interval=${S.tf}&limit=1000`+(end?'&endTime='+end:''),isF(S.sym));
+/* 주식 봉은 서버가 한 번에 약 100개씩 이어 받아 돌려줌 */
+const stk=async b=>{if(!SV)throw Error('실제 주식 시세는 "알림" 탭에서 서버를 연결해야 볼 수 있어요.');return srv('/stock',b)};
+/* 차트와 현재 구간이 같은 일봉을 쓰므로 1분 안에는 한 번만 받음 */
+const SC={};async function stkBars(s,tf,end,n=10){const k=s+tf,z=!end&&n===10&&SC[k];if(z&&Date.now()-z.at<6e4)return z.p;const p=stk({do:'bars',s,tf,end,n}).then(j=>{j.b.end=!j.more;return j.b});if(!end&&n===10){SC[k]={at:Date.now(),p};p.catch(()=>delete SC[k])}return p}
+const last1=k=>'end'in k?k.end:k.length<1000;
+const kl=async(end,n)=>isK(S.sym)?stkBars(S.sym,S.tf,end,n):api(`klines?symbol=${pair(S.sym)}&interval=${S.tf}&limit=1000`+(end?'&endTime='+end:''),isF(S.sym));
 function status(t,c){const b=document.createElement('b');b.style.fontWeight=400;b.textContent=t;$('#st').replaceChildren(b);$('#st').setAttribute('aria-label',t);$('#st').className=c||''}
 function say(t,retry){const m=$('#msg');m.hidden=!t;m.textContent=t||'';if(retry){m.append(document.createElement('br'));const b=document.createElement('button');b.textContent='다시 시도';b.onclick=load;m.append(b)}}
-async function load(){const g=++gen;B=[];I={};BT=null;sel=-1;temp=null;undo=[];cross=null;noMore=false;older=false;showSel();say('시세를 불러오는 중…');head();draw();connect();
-  try{const k=await kl();if(g!==gen)return;B=k.map(bar);noMore=k.length<1000;V.right=B.length-1+Math.min(8,60/V.bw);say(B.length?'':'아직 시세가 없는 종목이에요.');calc();tools();panel(true)}
-  catch(e){if(g===gen)say(e.status===451||e.status===403?'이 네트워크에서는 바이낸스 시세가 차단돼 있어요.':'시세를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.',true)}
+async function load(){const g=++gen;if(isK(S.sym)&&S.tf==='4h'){S.tf='1d';save()}tfs();B=[];I={};BT=null;sel=-1;temp=null;undo=[];cross=null;noMore=false;older=false;showSel();say('시세를 불러오는 중…');head();draw();if(isK(S.sym))status('연결 중');connect();
+  try{const k=await kl();if(g!==gen)return;B=k.map(bar);noMore=last1(k);V.right=B.length-1+Math.min(8,60/V.bw);say(B.length?'':'아직 시세가 없는 종목이에요.');calc();tools();panel(true)}
+  catch(e){if(g===gen)say(isK(S.sym)?e.message:e.status===451||e.status===403?'이 네트워크에서는 바이낸스 시세가 차단돼 있어요.':'시세를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.',true)}
   quotes();zones();showZ()}
 async function more(){if(older||noMore||!B.length)return;older=true;const g=gen;
-  try{const k=await kl(B[0].t-1);if(g!==gen)return;const a=k.map(bar).filter(b=>b.t<B[0].t);noMore=k.length<1000;B=a.concat(B);V.right+=a.length;calc();panel(true)}catch{await new Promise(r=>setTimeout(r,3000))}
+  try{const k=await kl(B[0].t-1);if(g!==gen)return;const a=k.map(bar).filter(b=>b.t<B[0].t);noMore=last1(k)||!a.length;B=a.concat(B);V.right+=a.length;calc();panel(true)}catch{await new Promise(r=>setTimeout(r,3000))}
   if(g===gen)older=false}
-async function quotes(){const put=(s,x)=>{tick[s]={c:+x.lastPrice,o:+x.openPrice}},L=syms(),A=L.filter(s=>!isF(s));
+async function quotes(){const put=(s,x)=>{tick[s]={c:+x.lastPrice,o:+x.openPrice}},L=syms(),A=L.filter(s=>!isF(s)&&!isK(s)),K=L.filter(isK);poll(K,true);
   await Promise.allSettled([A.length?api('ticker/24hr?symbols='+encodeURIComponent(JSON.stringify(A.map(pair)))).then(a=>a.forEach(x=>put(x.symbol.slice(0,-4),x))):0,...L.filter(isF).map(s=>api('ticker/24hr?symbol='+pair(s),true).then(x=>put(s,x)))]);
   head();if(tab==='w')panel(true);for(const s of L)if(tick[s])check(s,tick[s].c)}
-async function refill(g){try{const k=(await kl()).map(bar);if(g!==gen||!B.length||!k.length)return;const n=B.length,follow=V.right>=n-1;
+/* 주식은 화면을 보는 동안 20초마다 확인하고, 장중이면 현재 봉도 다시 받음 */
+let kOpen={},pBusy=false,pAgain=false,pAt=0;
+async function poll(K=syms().filter(isK),first){if(!K.length||!SV&&!isK(S.sym))return;if(pBusy){pAgain=true;return}if(!SV){status('서버 연결 필요','bad');return}pBusy=true;pAt=Date.now();const g=gen;
+  try{const j=await stk({do:'quote',s:K});for(const s in j.q){tick[s]={c:j.q[s].c,o:j.q[s].o};kOpen[s]=j.q[s].open}if(g===gen&&isK(S.sym)){const ok=j.q[S.sym];status(ok?ok.open?'20초마다 확인':'장 마감':'시세 확인 안 됨',ok?'live':'bad');if(ok?.open&&!first&&B.length)await refill(g,1)}
+    head();if(tab==='w')fillQ();for(const s in j.q)check(s,j.q[s].c)}catch{if(g===gen&&isK(S.sym))status('시세 확인 안 됨','bad')}finally{pBusy=false;if(pAgain){pAgain=false;poll(undefined,true)}}}
+setInterval(()=>{if(!document.hidden&&Date.now()-pAt>19000&&syms().some(s=>isK(s)&&kOpen[s]!==false||isK(s)&&Date.now()-pAt>3e5))poll()},5000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+async function refill(g,n){try{const k=(await kl(undefined,n)).map(bar);if(g!==gen||!B.length||!k.length)return;const n=B.length,follow=V.right>=n-1;
   if(k[0].t>B[n-1].t+TF[S.tf][0]*1.1){B=k;V.right=B.length+5}else{B=B.filter(b=>b.t<k[0].t).concat(k);if(follow)V.right+=B.length-n}calc()}catch{}}
 /* 코인(현물)과 주식 연동(선물)은 서버가 달라 연결도 따로 관리 */
 const LK=[{n:0,quiet:30000},{n:0,quiet:120000}];
 function connect(){LK.forEach((k,i)=>{k.n=0;open1(i)})}
-function open1(i){const k=LK[i],f=!!i,main=isF(S.sym)===f;clearTimeout(k.t);if(k.ws){k.ws.onclose=k.ws.onmessage=k.ws.onopen=null;k.ws.close();k.ws=null}
-  const L=syms().filter(s=>isF(s)===f);if(!L.length)return;const g=gen;if(main)status('연결 중');
+function open1(i){const k=LK[i],f=!!i,main=!isK(S.sym)&&isF(S.sym)===f;clearTimeout(k.t);if(k.ws){k.ws.onclose=k.ws.onmessage=k.ws.onopen=null;k.ws.close();k.ws=null}
+  const L=syms().filter(s=>!isK(s)&&isF(s)===f);if(!L.length)return;const g=gen;if(main)status('연결 중');
   const w=k.ws=new WebSocket((f?FWS:WS)+[...(main?[pair(S.sym).toLowerCase()+'@kline_'+S.tf]:[]),...L.map(s=>pair(s).toLowerCase()+'@miniTicker')].join('/'));k.last=Date.now();
   w.onopen=()=>{k.last=Date.now();if(main){status('실시간','live');if(k.n&&B.length)refill(g)}k.n=0};
   w.onclose=()=>{if(main)status('재연결 중','bad');k.n++;k.t=setTimeout(()=>open1(i),Math.min(60000,1000*2**Math.min(k.n,6)))};
@@ -206,13 +221,17 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)LK.forEach
 /* 검색 목록: 코인은 거래대금 순, 주식·원자재는 바이낸스 TradFi 계약 */
 let cat=null;const loadCat=()=>cat||=Promise.allSettled([api('ticker/24hr?type=MINI').then(a=>a.filter(x=>x.symbol.endsWith('USDT')&&+x.quoteVolume>0&&Date.now()-x.closeTime<864e5).map(x=>({s:x.symbol.slice(0,-4),k:'코인',v:+x.quoteVolume}))),
   api('exchangeInfo',true).then(x=>x.symbols.filter(q=>q.status==='TRADING'&&q.symbol.endsWith('USDT')&&(/TRADIFI/.test(q.contractType)||/EQUITY|COMMODITY|STOCK|ETF/.test(q.underlyingType))).map(q=>({s:'F:'+q.symbol.slice(0,-4),k:/COMMODITY/.test(q.underlyingType)?'원자재':/EQUITY|STOCK|ETF/.test(q.underlyingType)?'주식':'기타',v:0})))])
-  .then(R=>{const L=R.flatMap(x=>x.value||[]).filter(x=>okSym(x.s)),miss=[R[0].status!=='fulfilled'&&'코인',R[1].status!=='fulfilled'&&'주식'].filter(Boolean);if(miss.length)cat=null;return{L,miss}});
-async function find(){const box=$('#fr');if(!box)return;const raw=$('#ad').value.trim();$('#wl').hidden=!!raw;if(!raw){box.textContent='';return}
-  if(!box.childElementCount)box.innerHTML='<p>찾는 중…</p>';const{L,miss}=await loadCat();if($('#ad')?.value.trim()!==raw)return;
+  .then(R=>{const L=R.flatMap(x=>x.value||[]).filter(x=>okSym(x.s)),miss=[R[0].status!=='fulfilled'&&'코인',R[1].status!=='fulfilled'&&'주식 선물'].filter(Boolean);if(miss.length)cat=null;return{L,miss}});
+async function find(){const box=$('#fr');if(!box)return;const raw=$('#ad').value.trim();$('#wl').hidden=!!raw;if(!raw){box.textContent='';return}findK(raw);
+  if(!box.childElementCount)box.innerHTML='<div id="fk"></div><div id="fc"><p>찾는 중…</p></div>';const{L,miss}=await loadCat();if($('#ad')?.value.trim()!==raw)return;
   const u=raw.toUpperCase().replace(/[\/-]?USDT$/,'')||raw.toUpperCase(),c=raw.replace(/\s/g,'').toUpperCase(),sc=x=>{const b=base(x.s),n=(KR[x.s]||'').replace(/\s/g,'').toUpperCase();return b===u||n===c?0:b.startsWith(u)||n&&n.startsWith(c)?1:b.includes(u)||n.includes(c)?2:9};
   const H=L.map(x=>[sc(x),x]).filter(x=>x[0]<9).sort((a,b)=>a[0]-b[0]||!KR[a[1].s]-!KR[b[1].s]||b[1].v-a[1].v).slice(0,30);
-  box.innerHTML=H.map(([,x])=>`<div class="row w"><button class="go" data-add="${x.s}"><span><b>${base(x.s)}</b><span class="tagk">${x.k}</span><small>${nm(x.s)}</small></span><span>${S.watch.includes(x.s)?'추가됨':'+ 추가'}</span></button></div>`).join('')||(miss.length?'':'<p>찾는 종목이 없어요. 영문 기호로도 검색해 보세요.</p>');
-  if(miss.length)box.insertAdjacentHTML('beforeend',`<p>${miss.join('·')} 목록을 불러오지 못했어요. 잠시 후 다시 검색해 주세요.</p>`)}
+  const fc=$('#fc');fc.innerHTML=(H.length?'<h2>코인·주식 선물 (바이낸스)</h2>':'')+H.map(([,x])=>`<div class="row w"><button class="go" data-add="${x.s}"><span><b>${base(x.s)}</b><span class="tagk">${x.k}</span><small>${nm(x.s)}</small></span><span>${S.watch.includes(x.s)?'추가됨':'+ 추가'}</span></button></div>`).join('');
+  if(miss.length)fc.insertAdjacentHTML('beforeend',`<p>${miss.join('·')} 목록을 불러오지 못했어요. 잠시 후 다시 검색해 주세요.</p>`)}
+/* 실제 주식 검색: 입력이 멈춘 뒤 서버에 물어봄 */
+let kT=0,found={};function findK(raw){clearTimeout(kT);kT=setTimeout(async()=>{let h='';try{const{list}=await stk({do:'find',q:raw});for(const x of list)found[x.s]=x.n;
+    h=list.filter(x=>okSym(x.s)).map(x=>`<div class="row w"><button class="go" data-add="${x.s}"><span><b>${esc(x.n)}</b><span class="tagk">${esc(x.k)}</span><small>${base(x.s)}</small></span><span>${S.watch.includes(x.s)?'추가됨':'+ 추가'}</span></button></div>`).join('')||'<p>찾는 주식이 없어요. 종목 코드나 영문 티커로도 검색해 보세요.</p>'}catch(e){h=`<p>${esc(e.message)}</p>`}
+  if($('#ad')?.value.trim()===raw&&$('#fk'))$('#fk').innerHTML='<h2>실제 주식 (국내·미국)</h2>'+h},350)}
 let qT=0;const soonQ=()=>{if(!qT&&tab==='w')qT=setTimeout(()=>{qT=0;if(tab==='w')fillQ()},500)};
 
 /* ---------- 가격 알림 ---------- */
@@ -222,14 +241,14 @@ function beep(){navigator.vibrate?.([250,120,250]);if(ac?.state!=='running')retu
 async function addAlert(sy,p){const c=tick[sy]?.c;if(!(p>0))return'가격을 숫자로 입력해 주세요.';if(!c)return'현재가를 아직 받지 못했어요. 잠시 후 다시 눌러 주세요.';if(p===c)return'현재가와 다른 가격을 넣어 주세요.';if(S.alerts.some(a=>a.on&&a.s===sy&&a.p===p))return'같은 알림이 이미 있어요.';if(S.alerts.length>=50)return'알림은 50개까지 저장돼요. 지난 알림을 지워 주세요.';
   const a={id:newId(),s:sy,p,d:p>c?'up':'dn',on:true,at:0};if(SV)return op(put(a));S.alerts.unshift(a);save();fillA();draw();return''}
 function check(sy,c){for(const a of S.alerts)if(a.on&&a.s===sy&&(a.d==='up'?c>=a.p:c<=a.p)){a.on=false;a.at=Date.now();save();ring(said(a,c));if(SV)op({op:'hit',id:a.id,px:c});fillA();draw()}}
-const said=(a,c)=>`${KR[a.s]||base(a.s)} ${fmt(a.p)} ${a.d==='up'?'이상':'이하'} 도달${c?` (${fmt(c)})`:''}`;
+const said=(a,c)=>`${nick(a.s)||base(a.s)} ${fp(a.s,a.p)} ${a.d==='up'?'이상':'이하'} 도달${c?` (${fp(a.s,c)})`:''}`;
 
 /* ---------- 화면이 꺼져도 오는 알림: 서버 연결 ---------- */
 /* 연결하면 서버의 알림 목록이 기준이 되고, 이 화면은 그 목록을 따라간다 */
 let SV=null,SI=null,svErr='',svSeq=0,shown='';
 try{const v=JSON.parse(localStorage.getItem('mychart-srv')||'null');if(v&&typeof v.u==='string'&&typeof v.t==='string')SV=v}catch{}
 const canPush=()=>isSecureContext&&location.protocol.startsWith('http')&&'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
-const put=a=>({op:'put',a:{id:a.id,s:a.s,n:KR[a.s]||base(a.s),p:a.p,d:a.d,on:true,ref:tick[a.s]?.c||0}});
+const put=a=>({op:'put',a:{id:a.id,s:a.s,n:nick(a.s)||base(a.s),p:a.p,d:a.d,on:true,ref:tick[a.s]?.c||0}});
 async function srv(path,body,v=SV){const c=new AbortController(),id=setTimeout(()=>c.abort(),12000);let r,j;
   try{r=await fetch(v.u+path,{method:body?'POST':'GET',signal:c.signal,headers:{...(v.t?{authorization:'Bearer '+v.t}:{}),...(body?{'content-type':'application/json'}:{})},body:body&&JSON.stringify(body)});j=await r.json()}catch{throw Error('알림 서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.')}finally{clearTimeout(id)}
   if(!r.ok)throw Error(j.e||'알림 서버 오류 '+r.status);return j}
@@ -247,14 +266,14 @@ async function link(u,pw){if(!canPush())return'크롬에서 웹 주소로 열어
   try{const i=await srv('/',null,{u});if(i.app!=='my-chart-alert')throw Error('차트 알림 서버 주소가 아니에요.');const t=(await srv('/login',{pw},{u})).token,mine=S.alerts.filter(a=>a.on);SV={u,t};
     const j=await srv('/state'),e=await subscribe(j.key);if(e)throw Error(e);
     for(const a of mine)if(!S.alerts.some(b=>b.on&&b.s===a.s&&b.p===a.p)){const m=await op(put(a));if(m)throw Error(m)}
-    localStorage.setItem('mychart-srv',JSON.stringify(SV));panel();return''}catch(e){SV=null;SI=null;return e.name==='AbortError'||/push service|Registration failed/i.test(e.message)?'이 브라우저에서 알림 등록이 안 됐어요. 크롬에서 다시 해 주세요.':e.message}}
+    localStorage.setItem('mychart-srv',JSON.stringify(SV));panel();if(isK(S.sym))load();else quotes();return''}catch(e){SV=null;SI=null;return e.name==='AbortError'||/push service|Registration failed/i.test(e.message)?'이 브라우저에서 알림 등록이 안 됐어요. 크롬에서 다시 해 주세요.':e.message}}
 async function unlink(){try{const q=await(await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();if(q){await srv('/op',{op:'unsub',endpoint:q.endpoint});await q.unsubscribe()}}catch{}SV=null;SI=null;shown='';try{localStorage.removeItem('mychart-srv')}catch{}panel()}
 async function resume(){if(!SV)return;await sync();if(SI&&canPush()&&Notification.permission==='granted')try{const m=await subscribe(SI.key);if(m)svErr=m}catch{svErr='이 기기의 알림 등록이 풀렸어요. 연결을 해제하고 다시 연결해 주세요.';fillA()}}
 if('serviceWorker'in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='alert')openAlert('a');sync()});
 $('#zn').onclick=()=>openAlert('s');
 const openAlert=(k='a')=>{tab=k;$('aside').classList.remove('shut');nav();panel()};
 setInterval(()=>{if(SV&&!document.hidden)sync()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
-function fillS(){const el=$('#svs');if(!el||!SV)return;const L=[];if(Notification.permission!=='granted')L.push('이 기기의 알림 권한이 꺼져 있어요. 폰 설정에서 켜 주세요.');if(svErr)L.push(svErr);if(SI){if(!SI.subs)L.push('알림 받을 기기가 없어요. 연결을 해제하고 다시 연결해 주세요.');else if(SI.err)L.push(SI.err);if(Date.now()-SI.beat>4*6e4)L.push('서버가 아직 시세를 확인하지 않았어요. 몇 분 뒤에도 같으면 알려 주세요.');if(SI.bad.length)L.push(SI.bad.map(x=>KR[x]||base(x)).join(', ')+' 시세를 서버가 받지 못하고 있어요. 이 종목은 울리지 않을 수 있어요.')}
+function fillS(){const el=$('#svs');if(!el||!SV)return;const L=[];if(Notification.permission!=='granted')L.push('이 기기의 알림 권한이 꺼져 있어요. 폰 설정에서 켜 주세요.');if(svErr)L.push(svErr);if(SI){if(!SI.subs)L.push('알림 받을 기기가 없어요. 연결을 해제하고 다시 연결해 주세요.');else if(SI.err)L.push(SI.err);if(Date.now()-SI.beat>4*6e4)L.push('서버가 아직 시세를 확인하지 않았어요. 몇 분 뒤에도 같으면 알려 주세요.');if(SI.bad.length)L.push(SI.bad.map(x=>nick(x)||base(x)).join(', ')+' 시세를 서버가 받지 못하고 있어요. 이 종목은 울리지 않을 수 있어요.')}
   el.className=L.length?'bad':'ok';el.textContent=L.length?L.join(' '):SI?`켜짐 · 서버가 ${hm(SI.beat)}에 시세 확인`:'확인 중…'}
 
 function ring(t){rung.push(t);$('#ring div').textContent=rung.slice(-3).join(' / ');$('#ring').hidden=false;document.title='🔔 '+t;
@@ -266,7 +285,7 @@ addEventListener('pointerdown',unlock);addEventListener('keydown',unlock);
 async function awake(){try{if(S.awake&&!document.hidden){if(!lock||lock.released)lock=await navigator.wakeLock.request('screen');if(!S.awake){lock.release();lock=null}}else if(!S.awake&&lock){await lock.release();lock=null}}catch{lock=null}}
 document.addEventListener('visibilitychange',awake);
 function hint(){const h=$('#hint');if(h)h.textContent=ac?.state==='running'?'':'소리를 켜려면 화면을 한 번 눌러 주세요.'}
-function fillA(){const el=$('#al');if(!el)return;hint();fillS();el.innerHTML=S.alerts.length?S.alerts.map((a,i)=>`<div class="row w al ${a.on?'':'off'}"><span><b>${base(a.s)} ${fmt(a.p)} ${a.d==='up'?'이상':'이하'}</b><small>${a.on?'기다리는 중':a.at?new Date(a.at).getFullYear()+'.'+hm(a.at)+' 도달':'꺼짐'}</small></span><button class="btn" data-t="${i}">${a.on?'끄기':'다시 켜기'}</button><button data-z="${i}" aria-label="알림 삭제">✕</button></div>`).join(''):'<p>아직 알림이 없어요.</p>'}
+function fillA(){const el=$('#al');if(!el)return;hint();fillS();el.innerHTML=S.alerts.length?S.alerts.map((a,i)=>`<div class="row w al ${a.on?'':'off'}"><span><b>${lb(a.s)} ${fp(a.s,a.p)} ${a.d==='up'?'이상':'이하'}</b><small>${a.on?'기다리는 중':a.at?new Date(a.at).getFullYear()+'.'+hm(a.at)+' 도달':'꺼짐'}</small></span><button class="btn" data-t="${i}">${a.on?'끄기':'다시 켜기'}</button><button data-z="${i}" aria-label="알림 삭제">✕</button></div>`).join(''):'<p>아직 알림이 없어요.</p>'}
 
 /* ---------- 지표 ---------- */
 const sma=(a,n)=>{let s=0;return a.map((x,i)=>{s+=x;if(i>=n)s-=a[i-n];return i>=n-1?s/n:NaN})};
@@ -312,21 +331,23 @@ function i2t(i){const n=B.length,f=TF[S.tf][0];if(i<=0)return B[0].t+i*f;if(i>=n
 
 /* ---------- 현재 구간: 어떤 봉을 보고 있든 마감된 일봉으로 판단 ---------- */
 const ZB={},DAY=864e5;let zBusy=false;
-const ZT={buy:['매수 신호','어제 마감된 일봉이 매수 조건을 채웠어요. 규칙대로라면 오늘 매수합니다.'],hold:['보유','규칙대로라면 이미 사서 들고 있는 구간이에요. 매도 기준까지 유지합니다. 새로 따라 사는 자리는 아니에요.'],sell:['매도 신호','매도 조건이 나왔어요. 규칙대로라면 오늘 팔고 나옵니다.'],watch:['관심','장기 평균 위에 있지만 아직 돌파 전이에요. 매수 조건 가격을 지켜봅니다.'],wait:['대기','장기 평균 아래예요. 규칙대로라면 사지 않고 현금으로 기다립니다.'],none:['자료 부족','일봉이 모자라 판단할 수 없어요. 상장된 지 얼마 안 된 종목입니다.']};
+const ZT={buy:['매수 신호','마지막으로 마감된 일봉이 매수 조건을 채웠어요. 규칙대로라면 이번 거래일에 매수합니다.'],hold:['보유','규칙대로라면 이미 사서 들고 있는 구간이에요. 매도 기준까지 유지합니다. 새로 따라 사는 자리는 아니에요.'],sell:['매도 신호','매도 조건이 나왔어요. 규칙대로라면 이번 거래일에 팔고 나옵니다.'],watch:['관심','장기 평균 위에 있지만 아직 돌파 전이에요. 매수 조건 가격을 지켜봅니다.'],wait:['대기','장기 평균 아래예요. 규칙대로라면 사지 않고 현금으로 기다립니다.'],none:['자료 부족','일봉이 모자라 판단할 수 없어요. 상장된 지 얼마 안 된 종목입니다.']};
 function zoneOf(s){const z=ZB[s];if(!z)return null;const q={...S.st,type:'trend'},L=z.B,k=JSON.stringify(q);if(z.k===k)return z.r;z.k=k;
   const n=L.length,live=n&&L[n-1].t+DAY>z.at?n-1:n,C=L.slice(0,live).map(b=>b.c);if(C.length<=Math.max(q.tm,q.tn,q.tx))return z.r={k:'none',n:C.length,need:Math.max(q.tm,q.tn,q.tx)+1};
   const b=backtest(L,q),avg=C.slice(-q.tm).reduce((a,x)=>a+x,0)/q.tm,last=C[C.length-1],hi=Math.max(...C.slice(-q.tn)),lo=Math.min(...C.slice(-q.tx)),t=b.T?.[b.T.length-1];
   return z.r={k:b.pos?(b.pos.i===n-1&&live<n?'buy':'hold'):t&&t.j===n-1&&live<n?'sell':last>avg?'watch':'wait',avg,hi,lo,buy:Math.max(hi,avg),pos:b.pos&&{p:b.pos.p,t:L[b.pos.i].t},stop:b.pos&&q.stop?b.pos.p*(1-q.stop/100):0}}
 async function zones(){if(zBusy)return;zBusy=true;try{for(const s of[S.sym,...S.watch]){const z=ZB[s],now=Date.now();if(z&&Math.floor(z.at/DAY)===Math.floor(now/DAY))continue;if(z?.no>now)continue;
-    try{const a=await api(`klines?symbol=${pair(s)}&interval=1d&limit=1000`,isF(s));ZB[s]={B:a.map(bar),at:Date.now()};showZ(s)}catch{if(z)z.no=now+12e4}}}finally{zBusy=false}}
+    try{if(isK(s)&&!SV)continue;const a=(isK(s)?await stkBars(s,'1d',undefined,10):await api(`klines?symbol=${pair(s)}&interval=1d&limit=1000`,isF(s))).map(bar);
+      /* 주식은 장이 열리기 전에도 신호가 보이도록, 다음 봉 자리를 마지막 종가로 채움 */
+      const z=a[a.length-1],at=Date.now();if(isK(s)&&z&&z.t+DAY<=at)a.push({t:Math.floor(at/DAY)*DAY,o:z.c,h:z.c,l:z.c,c:z.c,v:0});ZB[s]={B:a,at};showZ(s)}catch{if(z)z.no=now+12e4}}}finally{zBusy=false}}
 const chip=(el,s)=>{const z=zoneOf(s);el.hidden=!z;if(z){el.textContent=ZT[z.k][0];el.className='zn '+z.k}};
 function showZ(s){if(!s||s===S.sym){chip($('#zn'),S.sym);$('#zn').setAttribute('aria-label','현재 구간: '+$('#zn').textContent+'. 전략 보기');fillZ(!s||s===S.sym)}for(const el of document.querySelectorAll('[data-zn]'))if(!s||el.dataset.zn===s)chip(el,el.dataset.zn)}
 setInterval(()=>{if(!document.hidden)zones()},6e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden)zones()});
 const far=(a,b)=>pct((a/b-1)*100);
-function fillZ(inputs){const el=$('#zc');if(!el)return;const z=zoneOf(S.sym),p=tick[S.sym]?.c,nmS=KR[S.sym]||base(S.sym);if(!z){el.innerHTML='<h2>현재 구간</h2><p>일봉을 확인하는 중…</p>';return}
-  const R=[];if(z.k==='none')R.push(['마감된 일봉',z.n+'개 / '+z.need+'개 필요']);else{if(p)R.push(['현재가',fmt(p)]);R.push([S.st.tm+'일 평균',fmt(z.avg)+(p?` (현재가가 ${far(p,z.avg)})`:'')]);
-    if(z.pos)R.push(['규칙상 매수가',fmt(z.pos.p)+(p?` (${far(p,z.pos.p)})`:'')],['매도 기준 (일봉 종가)',fmt(z.lo)+' 아래']);else R.push(['매수 조건 (일봉 종가)',fmt(z.buy)+' 위'+(p?` (${far(z.buy,p)})`:'')])}
-  el.innerHTML=`<h2>${nmS} 현재 구간<span class="zn ${z.k}">${ZT[z.k][0]}</span></h2><p>${ZT[z.k][1]}</p><dl>${R.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`+(z.k==='watch'||z.k==='wait'?'<button class="btn" id="zb">매수 조건 가격에 알림</button>':z.pos?'<button class="btn" id="zs">매도 기준 가격에 알림</button>':'')+'<p id="zm" role="status" style="color:var(--mute)">기준 가격은 매일 오전 9시에 일봉이 마감되면 바뀝니다.</p>';
+function fillZ(inputs){const el=$('#zc');if(!el)return;const z=zoneOf(S.sym),p=tick[S.sym]?.c,nmS=esc(nick(S.sym)||base(S.sym)),F=x=>fp(S.sym,x);if(!z){el.innerHTML='<h2>현재 구간</h2><p>일봉을 확인하는 중…</p>';return}
+  const R=[];if(z.k==='none')R.push(['마감된 일봉',z.n+'개 / '+z.need+'개 필요']);else{if(p)R.push(['현재가',F(p)]);R.push([S.st.tm+'일 평균',F(z.avg)+(p?` (현재가가 ${far(p,z.avg)})`:'')]);
+    if(z.pos)R.push(['규칙상 매수가',F(z.pos.p)+(p?` (${far(p,z.pos.p)})`:'')],['매도 기준 (일봉 종가)',F(z.lo)+' 아래']);else R.push(['매수 조건 (일봉 종가)',F(z.buy)+' 위'+(p?` (${far(z.buy,p)})`:'')])}
+  el.innerHTML=`<h2>${nmS} 현재 구간<span class="zn ${z.k}">${ZT[z.k][0]}</span></h2><p>${ZT[z.k][1]}</p><dl>${R.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`+(z.k==='watch'||z.k==='wait'?'<button class="btn" id="zb">매수 조건 가격에 알림</button>':z.pos?'<button class="btn" id="zs">매도 기준 가격에 알림</button>':'')+'<p id="zm" role="status" style="color:var(--mute)">'+(isK(S.sym)?'기준 가격은 장이 마감된 다음 날 오전 9시에 바뀝니다.':'기준 가격은 매일 오전 9시에 일봉이 마감되면 바뀝니다.')+'</p>';
   if(inputs)calIn()}
 /* 매수 금액 = 잃어도 되는 돈 ÷ 손절 폭 */
 function calIn(){const a=$('#c-b'),b=$('#c-s');if(!a)return;const z=zoneOf(S.sym),p=tick[S.sym]?.c;if(!a.dataset.u){const v=z?.buy&&(z.k==='watch'||z.k==='wait')?z.buy:p;a.value=v?+v.toPrecision(7):''}
@@ -350,7 +371,7 @@ function paint(){const r=devicePixelRatio||1;g.setTransform(r,0,0,r,0,0);g.clear
   M.top=30;M.bot=bot-subs.length*sh;M.h=M.bot-M.top-8;
   let hi=-1/0,lo=1/0,vm=0;for(let i=M.i0;i<=M.i1;i++){const b=B[i];hi=Math.max(hi,b.h);lo=Math.min(lo,b.l);vm=Math.max(vm,b.v);if(S.ind.bb&&I.up[i]){hi=Math.max(hi,I.up[i]);lo=Math.min(lo,I.lo[i])}if(I.du?.[i]){hi=Math.max(hi,I.du[i]);lo=Math.min(lo,I.dl[i])}const z=I.tr&&(I.tr.up[i]||I.tr.dn[i]);if(z){hi=Math.max(hi,z);lo=Math.min(lo,z)}}
   const pad=(hi-lo)*.07||hi*.01;M.hi=hi+pad;M.lo=lo-pad*(S.ind.vol?2.2:1);
-  const s=step(M.hi-M.lo,Math.max(3,M.h/60)),d=Math.max(0,Math.min(8,-Math.floor(Math.log10(s)+1e-9)));M.d=Math.max(d,M.hi<1000?dec(M.hi):d);
+  const s=step(M.hi-M.lo,Math.max(3,M.h/60)),d=Math.max(0,Math.min(8,-Math.floor(Math.log10(s)+1e-9)));M.d=won(S.sym)?0:isK(S.sym)?2:Math.max(d,M.hi<1000?dec(M.hi):d);
   g.lineWidth=1;g.strokeStyle='#26241f';g.fillStyle='#a39d90';g.textAlign='left';
   for(let p=Math.ceil(M.lo/s)*s;p<M.hi;p+=s){const y=Y(p);g.beginPath();g.moveTo(0,y);g.lineTo(plotW,y);g.stroke();g.fillText(fmt(p,d),plotW+6,y)}
   g.textAlign='center';const lab=S.tf==='4h'?96:84,gap=Math.ceil(lab/V.bw);for(let i=Math.ceil(M.i0/gap)*gap;i<=M.i1;i+=gap){const x=X(i);if(x<40||x>plotW-36)continue;g.beginPath();g.moveTo(x,0);g.lineTo(x,bot);g.stroke();g.fillText(dt(B[i].t,S.tf!=='4h'),x,H-11)}
@@ -439,8 +460,8 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now(
 setInterval(()=>{if(!document.hidden)update(false)},18e5);
 
 /* ---------- 화면 ---------- */
-function head(){$('#nm').textContent=(KR[S.sym]?KR[S.sym]+' ':'')+base(S.sym);const q=tick[S.sym];$('#px').textContent=q?fmt(q.c):'–';const r=q?(q.c/q.o-1)*100:NaN;$('#ch').innerHTML=isNaN(r)?'':pct(r)+' <i>24h</i>';$('#ch').className=$('#px').className=isNaN(r)?'':cls(r)}
-function tfs(){$('#tfs').innerHTML=Object.entries(TF).map(([k,v])=>`<button data-k="${k}" class="${k===S.tf?'on':''}" aria-label="${v[1]}" aria-pressed="${k===S.tf}"><span>${v[2]}</span></button>`).join('')}
+function head(){$('#nm').textContent=(nick(S.sym)?nick(S.sym)+' ':'')+base(S.sym);const q=tick[S.sym];$('#px').textContent=q?fp(S.sym,q.c):'–';const r=q?(q.c/q.o-1)*100:NaN;$('#ch').innerHTML=isNaN(r)?'':pct(r)+(isK(S.sym)?' <i>전일비</i>':' <i>24h</i>');$('#ch').className=$('#px').className=isNaN(r)?'':cls(r)}
+function tfs(){$('#tfs').innerHTML=Object.entries(TF).map(([k,v])=>`<button data-k="${k}" ${k==='4h'&&isK(S.sym)?'disabled':''} class="${k===S.tf?'on':''}" aria-label="${v[1]}" aria-pressed="${k===S.tf}"><span>${v[2]}</span></button>`).join('')}
 $('#tfs').onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(k&&k!==S.tf){S.tf=k;save();tfs();if(tab==='s')panel();load()}};
 function tools(){$('#tools').innerHTML=TOOLS.map(([k,n,p])=>`<button data-k="${k}" class="${k===tool||k==='mag'&&S.mag?'on':''}" ${k==='undo'&&!undo.length||k==='clr'&&!D().length?'disabled':''}><svg viewBox="0 0 24 24"><path d="${p}"/></svg>${n}</button>`).join('')}
 $('#tools').onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(!k)return;if(k==='mag'){S.mag=!S.mag;save()}else if(k==='undo')back();else if(k==='clr'){snap();S.draws[S.sym]=[];sel=-1;save();showSel()}else{tool=k;temp=null;sel=-1;showSel()}tools();draw()};
@@ -467,7 +488,7 @@ const SETS={'내 전략':['mal','vol','adx'],'추세 추종':['mal','dc','tr','v
 const chk=(k,n,e)=>`<label class="row"><span>${n}${e?`<em>${e}</em>`:''}</span><input type="checkbox" data-i="${k}" ${S.ind[k]?'checked':''}></label>`;
 const nu=(k,n,v,s=1)=>`<label class="row">${n}<input type="number" inputmode="decimal" step="${s}" data-n="${k}" value="${v}"></label>`;
 function panel(soft){const p=$('#panel');if(soft&&tab==='w')return fillQ();if(soft&&tab==='s')return fillBT();if(soft)return;
-  if(tab==='w'){p.innerHTML='<input type="text" id="ad" placeholder="코인·주식 검색 (예: 리플, 테슬라)" aria-label="종목 검색" style="width:100%" autocomplete="off"><p id="am" role="status"></p><div id="fr"></div><div id="wl">'+S.watch.map(s=>`<div class="row w ${s===S.sym?'cur':''}"><button class="go" data-s="${s}"><span><b>${base(s)}</b><span class="zn" data-zn="${s}" hidden></span><small>${nm(s)}</small></span><span data-q="${s}"></span></button><button data-r="${s}" aria-label="${base(s)} 삭제">✕</button></div>`).join('')+'<p>코인은 바이낸스 현물 가격(USDT)입니다. 주식은 실제 주가를 따라가는 바이낸스 선물 가격(USDT)이라 증권사 시세와 조금 다를 수 있어요.</p></div>';fillQ();showZ()}
+  if(tab==='w'){p.innerHTML='<input type="text" id="ad" placeholder="코인·주식 검색 (예: 리플, 테슬라)" aria-label="종목 검색" style="width:100%" autocomplete="off"><p id="am" role="status"></p><div id="fr"></div><div id="wl">'+S.watch.map(s=>`<div class="row w ${s===S.sym?'cur':''}"><button class="go" data-s="${s}"><span><b>${lb(s)}</b><span class="zn" data-zn="${s}" hidden></span><small>${nm(s)}</small></span><span data-q="${s}"></span></button><button data-r="${s}" aria-label="${lb(s)} 삭제">✕</button></div>`).join('')+'<p>국내·미국주식은 한국투자증권 시세(원, 달러), 코인은 바이낸스 현물 가격(USDT)입니다. "주식 선물"은 주가를 따라가는 바이낸스 선물 가격이라 실제 주가와 다를 수 있어요.</p></div>';fillQ();showZ()}
   if(tab==='i')p.innerHTML='<h2>추천 세트</h2><div class="sets">'+Object.keys(SETS).map(k=>`<button class="btn" data-set="${k}">${k}</button>`).join('')+'</div><h2>추세</h2>'+chk('ma','이동평균선','짧은 선과 긴 선의 방향 비교')+nu('per.a','짧은 기간',S.per.a)+nu('per.b','긴 기간',S.per.b)+chk('mal','장기 이동평균선','가격이 위면 상승장, 아래면 하락장으로 봄')+nu('per.c','장기 기간',S.per.c)+chk('dc','돈치안 채널','직전 N개 봉의 최고·최저가. 벗어나면 돌파')+nu('per.dc','채널 기간',S.per.dc)+chk('adx','ADX (14)','25 이상이면 추세가 강한 편')
     +'<h2>모멘텀</h2>'+chk('mo','시계열 모멘텀','N개 봉 전과 비교한 수익률. 0%보다 위면 상승 흐름')+nu('per.mo','비교 기간',S.per.mo)+chk('macd','MACD (12, 26, 9)','추세 전환의 속도')
     +'<h2>변동성·손절</h2>'+chk('tr','ATR 추적선','변동성에 맞춰 따라 올라가는 손절 기준선')+nu('per.trn','ATR 기간',S.per.trn)+nu('per.trm','ATR 배수',S.per.trm,.5)+chk('atr','ATR (14)','한 봉의 평균 움직임을 가격 대비 %로 표시')+chk('bb','볼린저밴드 (20, 2)','평소 변동 범위')
@@ -476,20 +497,20 @@ function panel(soft){const p=$('#panel');if(soft&&tab==='w')return fillQ();if(so
   if(tab==='s'){const q=S.st;p.innerHTML=`<div id="zc"></div><div id="cal"><h2>매수 금액 계산기</h2>`+nu('cal.acc','계좌 금액 (만원)',S.cal.acc,10)+nu('cal.risk','한 번에 잃어도 되는 비율 (%)',S.cal.risk,.5)+`<label class="row">매수가<input type="number" inputmode="decimal" step="any" id="c-b" style="width:140px"></label><label class="row">손절가<input type="number" inputmode="decimal" step="any" id="c-s" style="width:140px"></label><div id="c-o"></div></div><h2>전략 설정</h2><label class="row">전략<select id="ty"><option value="trend">추세 돌파</option><option value="ma">이평선 돌파</option><option value="cross">골든크로스</option></select></label><p>${{trend:`종가가 ${q.tm}봉 평균 위에서 직전 ${q.tn}봉의 최고 종가를 넘으면 매수, 직전 ${q.tx}봉의 최저 종가를 깨면 매도`,ma:'종가가 이평선을 위로 뚫으면 매수, 아래로 뚫으면 매도',cross:'짧은 이평선이 긴 이평선을 위로 뚫으면 매수, 아래로 뚫으면 매도'}[q.type]}</p>`
     +(q.type==='trend'?(S.tf==='1d'?'':'<p style="color:#ff9f5a">이 전략은 일봉으로 검증했어요. 성과는 일봉에서 확인하세요.</p>')+nu('st.tm','장기 평균 기간',q.tm)+nu('st.tn','매수: 최고가 기간',q.tn)+nu('st.tx','매도: 최저가 기간',q.tx)+nu('st.days','최대 보유 일수 (0은 제한 없음)',q.days):nu('st.n',q.type==='ma'?'이평 기간':'짧은 이평',q.n)+(q.type==='cross'?nu('st.m','긴 이평',q.m):''))
     +nu('st.stop','손절 % (0은 사용 안 함)',q.stop,.5)+nu('st.fee','수수료 % (한 번 거래)',q.fee,.01)+'<div id="bt"></div>';$('#ty').value=q.type;fillZ(true);fillBT()}
-  if(tab==='a'){const c=tick[S.sym]?.c;p.innerHTML=`<form id="af"><label class="row">종목<select id="as">${syms().map(x=>`<option value="${x}">${base(x)}</option>`).join('')}</select></label><label class="row">가격 (USDT)<input type="number" inputmode="decimal" step="any" id="ap" style="width:150px" value="${c||''}"></label><div class="row">${[-5,-3,3,5].map(x=>`<button type="button" class="btn" style="flex:1;padding:0" data-pc="${x}">${x>0?'+':''}${x}%</button>`).join('')}</div><button class="on" style="width:100%;margin-top:6px">알림 추가</button></form><p id="ae" role="status"></p><p id="hint"></p><h2>내 알림</h2><div id="al"></div><div id="srv"><h2>화면이 꺼져도 알림 받기</h2>${SV?'<p id="svs"></p><div class="row"><button class="btn" id="sx">화면 끄고 시험</button><button class="btn" id="su">연결 해제</button></div><p id="sm" role="status">가격에 닿으면 1~2분 안에 폰 알림이 오고, 확인을 누를 때까지 다시 울립니다.</p>':canPush()?'<form id="sf"><input type="text" id="sa" inputmode="url" autocapitalize="none" autocomplete="off" placeholder="서버 주소 (…workers.dev)" aria-label="서버 주소"><input type="password" id="sp" autocomplete="current-password" placeholder="비밀번호 (8자 이상)" aria-label="비밀번호" style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px"><button class="on" style="width:100%;margin-top:4px">연결하고 알림 켜기</button></form><p id="sm" role="status">처음 연결할 때 넣은 비밀번호가 이 서버의 비밀번호가 됩니다.</p>':'<p>크롬에서 웹 주소로 열면 쓸 수 있어요.</p>'}</div><h2>화면이 열려 있을 때</h2>${navigator.wakeLock?`<label class="row">화면 꺼짐 막기<input type="checkbox" id="aw" ${S.awake?'checked':''}></label>`:''}<div class="row"><button class="btn" id="at">소리 시험</button>${!SV&&'Notification'in window&&Notification.permission==='default'&&matchMedia('(pointer:fine)').matches?'<button class="btn" id="an">PC 알림창 허용</button>':''}</div>${SV?'':'<p>서버를 연결하기 전에는 이 화면이 열려 있을 때만 울립니다.</p>'}`;$('#as').value=S.sym;fillA()}
+  if(tab==='a'){const c=tick[S.sym]?.c;p.innerHTML=`<form id="af"><label class="row">종목<select id="as">${syms().map(x=>`<option value="${x}">${lb(x)}</option>`).join('')}</select></label><label class="row"><span>가격 (<span id="cu">${cur(S.sym)}</span>)</span><input type="number" inputmode="decimal" step="any" id="ap" style="width:150px" value="${c||''}"></label><div class="row">${[-5,-3,3,5].map(x=>`<button type="button" class="btn" style="flex:1;padding:0" data-pc="${x}">${x>0?'+':''}${x}%</button>`).join('')}</div><button class="on" style="width:100%;margin-top:6px">알림 추가</button></form><p id="ae" role="status"></p><p id="hint"></p><h2>내 알림</h2><div id="al"></div><div id="srv"><h2>화면이 꺼져도 알림 받기</h2>${SV?'<p id="svs"></p><div class="row"><button class="btn" id="sx">화면 끄고 시험</button><button class="btn" id="su">연결 해제</button></div><p id="sm" role="status">가격에 닿으면 1~2분 안에 폰 알림이 오고, 확인을 누를 때까지 다시 울립니다.</p>':canPush()?'<form id="sf"><input type="text" id="sa" inputmode="url" autocapitalize="none" autocomplete="off" placeholder="서버 주소 (…workers.dev)" aria-label="서버 주소"><input type="password" id="sp" autocomplete="current-password" placeholder="비밀번호 (8자 이상)" aria-label="비밀번호" style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px"><button class="on" style="width:100%;margin-top:4px">연결하고 알림 켜기</button></form><p id="sm" role="status">처음 연결할 때 넣은 비밀번호가 이 서버의 비밀번호가 됩니다.</p>':'<p>크롬에서 웹 주소로 열면 쓸 수 있어요.</p>'}</div><h2>화면이 열려 있을 때</h2>${navigator.wakeLock?`<label class="row">화면 꺼짐 막기<input type="checkbox" id="aw" ${S.awake?'checked':''}></label>`:''}<div class="row"><button class="btn" id="at">소리 시험</button>${!SV&&'Notification'in window&&Notification.permission==='default'&&matchMedia('(pointer:fine)').matches?'<button class="btn" id="an">PC 알림창 허용</button>':''}</div>${SV?'':'<p>서버를 연결하기 전에는 이 화면이 열려 있을 때만 울립니다.</p>'}`;$('#as').value=S.sym;fillA()}
   if(tab==='b')p.innerHTML=`<h2>저장 상태</h2><p>${canSave?'그린 선과 설정은 이 브라우저에 자동 저장됩니다. 방문 기록을 지우면 함께 사라질 수 있어요.':'이 환경에서는 자동 저장이 되지 않습니다. 닫기 전에 아래 내용을 복사해 두세요.'}</p><h2>내보내기·가져오기</h2><textarea id="tx" spellcheck="false" aria-label="백업 내용"></textarea><div class="row"><button class="btn" id="ex">내보내기</button><button class="btn" id="im">가져오기</button></div><p id="bm">내보내기를 누르면 백업 글자가 나옵니다. 다른 기기에서 붙여넣고 가져오기를 누르세요.</p><h2>앱 버전</h2><div class="row"><span style="flex:1">${VER}</span><button class="btn" id="uv">새 버전 확인</button></div><p id="um" role="status"></p>`}
-function fillQ(){for(const el of document.querySelectorAll('[data-q]')){const q=tick[el.dataset.q];if(!q)continue;const r=(q.c/q.o-1)*100;el.textContent=fmt(q.c);const s=document.createElement('small');s.textContent=isNaN(r)?'':pct(r);s.className=cls(r);el.append(s)}}
+function fillQ(){for(const el of document.querySelectorAll('[data-q]')){const q=tick[el.dataset.q];if(!q)continue;const r=(q.c/q.o-1)*100;el.textContent=fp(el.dataset.q,q.c);const s=document.createElement('small');s.textContent=isNaN(r)?'':pct(r);s.className=cls(r);el.append(s)}}
 function fillBT(){const el=$('#bt');if(!el)return;if(!BT){el.innerHTML='<p>시세를 불러오면 결과가 나옵니다.</p>';return}if(BT.short){el.innerHTML=`<h2>과거 성과</h2><p>봉이 ${BT.short+1}개 이상 있어야 계산할 수 있어요. 지금은 ${B.length}개입니다.</p>`+(noMore?'':'<button class="btn" id="mo">과거 1,000개 더 불러오기</button>');return}const b=BT;
-  el.innerHTML=`<h2>과거 성과 · ${TF[S.tf][1]}</h2><p>${dt(b.from,1)} ~ ${dt(b.to,1)} (${B.length.toLocaleString()}개 봉)</p><div id="res"><div>전략 수익률<b class="${cls(b.ret)}">${pct(b.ret)}</b></div><div>그냥 보유했다면<b class="${cls(b.hold)}">${pct(b.hold)}</b></div><div>승률 (${b.T.length}회)<b>${isNaN(b.win)?'–':b.win.toFixed(0)+'%'}</b></div><div>최대 낙폭<b>${b.mdd?'-':''}${b.mdd.toFixed(2)}%</b></div></div><p>현재 상태: ${b.pos?'보유 중 · 매수가 '+fmt(b.pos.p):'대기 중'}</p>`
+  el.innerHTML=`<h2>과거 성과 · ${TF[S.tf][1]}</h2><p>${dt(b.from,1)} ~ ${dt(b.to,1)} (${B.length.toLocaleString()}개 봉)</p><div id="res"><div>전략 수익률<b class="${cls(b.ret)}">${pct(b.ret)}</b></div><div>그냥 보유했다면<b class="${cls(b.hold)}">${pct(b.hold)}</b></div><div>승률 (${b.T.length}회)<b>${isNaN(b.win)?'–':b.win.toFixed(0)+'%'}</b></div><div>최대 낙폭<b>${b.mdd?'-':''}${b.mdd.toFixed(2)}%</b></div></div><p>현재 상태: ${b.pos?'보유 중 · 매수가 '+fp(S.sym,b.pos.p):'대기 중'}</p>`
   +(noMore?'':'<button class="btn" id="mo">과거 1,000개 더 불러오기</button>')+(b.T.length?`<h2>최근 거래</h2><table><tr><th>매수</th><th>매도</th><th>사유</th><th>수익률</th></tr>${b.T.slice(-12).reverse().map(t=>`<tr><td>${dt(B[t.i].t)}</td><td>${dt(B[t.j].t)}</td><td>${t.why}</td><td class="${cls(t.r)}">${pct(t.r)}</td></tr>`).join('')}</table>`:'')+'<p>신호가 나온 다음 봉 시가에 거래한 것으로 계산합니다. 호가 차이는 반영하지 않으며, 과거 성과가 미래 수익을 뜻하지 않습니다.</p>'}
-const connectFor=s=>api('ticker/24hr?symbol='+pair(s),isF(s)).then(x=>{tick[s]={c:+x.lastPrice,o:+x.openPrice}}).catch(()=>{});
+const connectFor=s=>isK(s)?poll([s]):api('ticker/24hr?symbol='+pair(s),isF(s)).then(x=>{tick[s]={c:+x.lastPrice,o:+x.openPrice}}).catch(()=>{});
 const pn=$('#panel');
 pn.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.set){for(const k in S.ind)if(k!=='sig'&&k!=='kr')S.ind[k]=SETS[d.set].includes(k);save();calc();const y=pn.scrollTop;panel();pn.scrollTop=y}
-  if(d.add){const s=d.add;if(S.watch.includes(s))$('#am').textContent='이미 목록에 있어요.';else if(S.watch.length>=30)$('#am').textContent='종목은 30개까지 넣을 수 있어요.';else{S.watch.push(s);save();connect();quotes();zones();panel();$('#am').textContent=(KR[s]||base(s))+' 추가됨'}}
+  if(d.add){const s=d.add;if(S.watch.includes(s))$('#am').textContent='이미 목록에 있어요.';else if(S.watch.length>=30)$('#am').textContent='종목은 30개까지 넣을 수 있어요.';else{S.watch.push(s);if(found[s])S.names[s]=found[s].slice(0,40);save();connect();quotes();zones();panel();$('#am').textContent=(nick(s)||base(s))+' 추가됨'}}
   if(d.s){if(d.s!==S.sym){S.sym=d.s;save();tools();panel();load()}if(innerWidth<=860)$('aside').classList.add('shut')}
   if(d.r){if(S.watch.length<2)return $('#am').textContent='종목은 하나 이상 있어야 해요.';S.watch=S.watch.filter(x=>x!==d.r);if(S.sym===d.r){S.sym=S.watch[0];save();load()}else save();panel()}
-  if(d.pc){const c=tick[$('#as').value]?.c;if(c)$('#ap').value=+(c*(1+d.pc/100)).toFixed(dec(c))}
+  if(d.pc){const c=tick[$('#as').value]?.c;if(c)$('#ap').value=+(c*(1+d.pc/100)).toFixed(dcs($('#as').value,c))}
   if(d.t){const a=S.alerts[d.t];if(a.on){if(SV)op({op:'off',id:a.id});else{a.on=false;a.at=0}}else{const c=tick[a.s]?.c;if(!c||c===a.p){$('#ae').textContent='현재가를 확인한 뒤 다시 눌러 주세요.';if(!c)connectFor(a.s);return}const z={...a,on:true,at:0,d:a.p>c?'up':'dn'};if(SV)op(put(z)).then(m=>{if(m&&$('#ae'))$('#ae').textContent=m;else connect()});else{Object.assign(a,z);connect()}}if(!SV){save();fillA();draw()}}
   if(d.z){if(SV)op({op:'del',id:S.alerts[d.z].id});else{S.alerts.splice(d.z,1);save();fillA();draw()}}
   if(b.id==='sx')op({op:'test'}).then(m=>{$('#sm').textContent=m||'지금 폰 화면을 끄세요. 15초 뒤 시험 알림이 옵니다.'});
@@ -497,7 +518,7 @@ pn.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.id==='at')beep();
   if(b.id==='uv'){$('#um').textContent='확인 중…';update(false).then(m=>{const q=$('#um');if(q)q.textContent=m})}
   if(b.id==='an')Notification.requestPermission().then(x=>{b.textContent=x==='granted'?'허용됨':'허용되지 않음'});
-  if(b.id==='zb'||b.id==='zs'){const z=zoneOf(S.sym);$('#zm').textContent='추가 중…';addAlert(S.sym,+(b.id==='zb'?z.buy:z.lo).toPrecision(7)).then(m=>{const q=$('#zm');if(q)q.textContent=m||'알림을 추가했어요. 기준 가격이 바뀌면 다시 추가해 주세요.'})}
+  if(b.id==='zb'||b.id==='zs'){const z=zoneOf(S.sym);$('#zm').textContent='추가 중…';addAlert(S.sym,won(S.sym)?Math.round(b.id==='zb'?z.buy:z.lo):+(b.id==='zb'?z.buy:z.lo).toPrecision(7)).then(m=>{const q=$('#zm');if(q)q.textContent=m||'알림을 추가했어요. 기준 가격이 바뀌면 다시 추가해 주세요.'})}
   if(b.id==='mo'){b.textContent='불러오는 중…';more()}
   if(b.id==='ex'){$('#tx').value=JSON.stringify(S);$('#tx').select();const m=$('#bm');(navigator.clipboard?.writeText($('#tx').value)||Promise.reject()).then(()=>m.textContent='복사했습니다.',()=>m.textContent='위 글자를 길게 눌러 복사하세요.')}
   if(b.id==='im'){try{const o=JSON.parse($('#tx').value);if(!Array.isArray(o?.watch))throw 0;S=clean(o);save();tfs();load();panel();$('#bm').textContent='가져왔습니다.'+(SV?' 가격 알림은 서버에 있는 목록을 그대로 씁니다.':'');sync()}catch{$('#bm').textContent='백업 내용이 올바르지 않아요.'}}});
@@ -506,7 +527,7 @@ pn.addEventListener('input',e=>{if(e.target.id==='c-b'||e.target.id==='c-s'){e.t
 pn.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(d.i){S.ind[d.i]=t.checked;css();save();calc()}
   if(d.n){const[a,k]=d.n.split('.');if(t.value!=='')S[a][k]=+t.value;S=clean(S);t.value=S[a][k];save();if(a==='cal')calOut();else{calc();if(a==='st'){showZ();calIn()}}}
   if(t.id==='aw'){S.awake=t.checked;save();awake()}
-  if(t.id==='as'){const c=tick[t.value]?.c;$('#ap').value=c||''}
+  if(t.id==='as'){$('#cu').textContent=cur(t.value);const c=tick[t.value]?.c;$('#ap').value=c||''}
   if(t.id==='ty'){S.st.type=t.value;save();calc();panel()}});
 const css=()=>{document.documentElement.style.setProperty('--up',upC());document.documentElement.style.setProperty('--dn',dnC())};
 const ro=new ResizeObserver(()=>{const r=devicePixelRatio||1,b=$('#wrap').getBoundingClientRect();W=b.width;H=b.height;cv.width=W*r;cv.height=H*r;cancelAnimationFrame(raf);raf=0;paint()});ro.observe($('#wrap'));

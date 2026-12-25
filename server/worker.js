@@ -1,6 +1,7 @@
 /* 나만의 차트 - 가격 알림 서버
    1분마다 시세를 확인하고, 도달하면 폰·PC에 시스템 알림(Web Push)을 보냅니다.
    "확인"을 누를 때까지 다시 보냅니다. 비밀번호와 키는 모두 서버 저장소에만 있습니다. */
+import { Stock, isStock, isOpen } from './stock.js';
 const SITE = 'https://padam-git.github.io';
 const MIN = 60000, MAX = 50, MAXSYM = 20, MAXSUB = 6;
 const enc = new TextEncoder();
@@ -69,7 +70,7 @@ const num = x => typeof x === 'number' && Number.isFinite(x);
 const money = p => p.toLocaleString('en-US', { maximumFractionDigits: p >= 100 ? 2 : p >= 1 ? 4 : 8 });
 export class Watch {
   constructor(state, env) {
-    this.db = state.storage; this.env = env;
+    this.db = state.storage; this.env = env; this.stock = new Stock(state.storage, env);
     state.blockConcurrencyWhile(async () => {
       this.s = await this.db.get('s') || { auth: null, tok: [], subs: [], al: [], ak: '', next: 0, rep: 0, ok: {}, fail: {}, beat: 0, bad: 0, until: 0, err: '' };
       if (!this.s.vapid) {
@@ -97,6 +98,7 @@ export class Watch {
     const tk = (q.headers.get('authorization') || '').replace(/^Bearer /, ''), h = tk && await sha(tk);
     if (!h || !s.tok.some(t => same(t, h))) return J({ e: '다시 연결해 주세요.' }, 401);
     if (path === '/state') return J(this.view());
+    if (path === '/stock' && q.method === 'POST') try { return J(await this.stock.run(b)) } catch (e) { return J({ e: e.message }, 502) }
     if (path === '/op' && q.method === 'POST') { const e = await this.op(b); if (e) return J({ e }, 400); await this.save(); return J(this.view()) }
     return J({ e: '없는 주소예요.' }, 404);
   }
@@ -116,7 +118,7 @@ export class Watch {
     const s = this.s, now = Date.now();
     if (b.op === 'put') {
       const a = b.a || {};
-      if (!/^[\w-]{8,40}$/.test(a.id) || !/^(F:)?[A-Z0-9]{1,20}$/.test(a.s) || !num(a.p) || a.p <= 0 || !['up', 'dn'].includes(a.d)) return '알림 내용이 올바르지 않아요.';
+      if (!/^[\w-]{8,40}$/.test(a.id) || !(/^(F:)?[A-Z0-9]{1,20}$/.test(a.s) || isStock(a.s)) || !num(a.p) || a.p <= 0 || !['up', 'dn'].includes(a.d)) return '알림 내용이 올바르지 않아요.';
       const rest = s.al.filter(x => x.id !== a.id);
       if (rest.filter(x => !x.test).length >= MAX) return '알림은 50개까지 저장돼요.';
       if (new Set([...rest.filter(x => x.on).map(x => x.s), a.s]).size > MAXSYM) return '알림을 켤 수 있는 종목은 20개까지예요.';
@@ -162,8 +164,9 @@ export class Watch {
       for (const k of Object.keys(s.fail)) if (!L.includes(k)) delete s.fail[k];
       for (const k of Object.keys(s.ok)) if (!L.includes(k)) delete s.ok[k];
       await Promise.all(L.map(async k => {
+        const st = isStock(k); if (st && !isOpen(k)) { delete s.fail[k]; return }      // 장이 닫힌 동안은 쉼
         const A = s.al.filter(a => a.on && a.s === k), ref = A.find(a => a.ref)?.ref;
-        const n = Math.min(100, Math.max(2, Math.ceil((now - (s.ok[k] || now)) / MIN) + 2)), c = await candles(k, n, ref);
+        const n = Math.min(100, Math.max(2, Math.ceil((now - (s.ok[k] || now)) / MIN) + 2)), c = st ? await this.stock.quote(k).then(q => [{ t: now, h: q.c, l: q.c, c: q.c }], () => null) : await candles(k, n, ref);
         if (!c) { const f = s.fail[k] ||= { at: now, w: false }; if (!f.w && now - f.at >= 10 * MIN) { f.w = true; warn.push(A[0].n) } return }
         delete s.fail[k]; s.ok[k] = now; const z = c[c.length - 1];
         for (const a of s.al) if (a.on && a.s === k) {                  // 기다리는 동안 바뀐 목록도 반영
@@ -185,7 +188,7 @@ export default {
     const o = q.headers.get('origin'), H = { 'access-control-allow-origin': SITE, 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST', 'access-control-max-age': '86400', vary: 'origin', 'cache-control': 'no-store' };
     if (q.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
     const path = new URL(q.url).pathname;
-    if (!['/', '/login', '/state', '/op', '/ack'].includes(path) || !['GET', 'POST'].includes(q.method)) return new Response('not found', { status: 404 });
+    if (!['/', '/login', '/state', '/op', '/ack', '/stock'].includes(path) || !['GET', 'POST'].includes(q.method)) return new Response('not found', { status: 404 });
     if (o && o !== SITE) return new Response('forbidden', { status: 403 });
     const r = await stub(env).fetch(q), h = new Headers(r.headers); for (const k in H) h.set(k, H[k]);
     return new Response(r.body, { status: r.status, headers: h });

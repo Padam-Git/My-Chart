@@ -4,6 +4,8 @@
 const API = 'https://openapi.koreainvestment.com:9443', MST = 'https://new.real.download.dws.co.kr/common/master/';
 const EX = { N: 'NAS', Y: 'NYS', A: 'AMS' }, EXN = { N: '나스닥', Y: '뉴욕', A: '아멕스' }, DAY = 864e5;
 export const isStock = s => /^(K:[0-9A-Z]{6,7}|[NYA]:[A-Z0-9./]{1,12})$/.test(s);
+/* 흔히 부르는 이름과 종목 목록의 이름이 다른 경우 */
+const NICK = { 네이버: 'NAVER', 구글: '알파벳', 메타: 'META', 페이스북: 'META', 포스코: 'POSCO홀딩스', 하이닉스: 'SK하이닉스' };
 const wait = ms => new Promise(f => setTimeout(f, ms));
 const ymd = t => new Date(t).toISOString().slice(0, 10).replace(/-/g, '');
 const day = s => Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8));
@@ -93,7 +95,7 @@ export class Stock {
     })();
   }
   async find(q) {
-    const z = x => x.replace(/\s/g, '').toUpperCase(), u = z(String(q)).slice(0, 30); if (!u) return [];
+    const z = x => x.replace(/\s/g, '').toUpperCase(), w = z(String(q)).slice(0, 30), u = NICK[w] || w; if (!u) return [];
     const L = await this.list(), sc = ([s, n, e]) => { const c = s.slice(2), a = z(n), b = z(e); return c === u || a === u ? 0 : a.startsWith(u) ? 1 : c.startsWith(u) ? 2 : b.startsWith(u) ? 3 : a.includes(u) || u.length > 2 && b.includes(u) ? 4 : 9 };
     const H = L.map(x => [sc(x), x]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1][1].length - b[1][1].length).slice(0, 25).map(([, [s, n, , k]]) => ({ s, n: n.slice(0, 40), k }));
     if (H.length || L.length) return H;

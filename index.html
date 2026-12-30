@@ -2,10 +2,10 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#12110f">
-<meta name="app-version" content="2026.12.30-1">
+<meta name="app-version" content="2026.12.30-2">
 <title>나만의 차트</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -14,7 +14,9 @@
 :root{color-scheme:dark;--bg:#12110f;--pane:#1b1a17;--line:#33302a;--ink:#f3efe6;--mute:#a39d90;--acc:#e9c46a;--up:#f0524f;--dn:#4a8cff}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Pretendard","Noto Sans KR","Noto Sans CJK KR",system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh;overflow:hidden;font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Pretendard","Noto Sans KR","Noto Sans CJK KR",system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh;height:100svh;overflow:hidden;font-variant-numeric:tabular-nums;
+ /* 설치한 앱에서 화면이 폰의 상태 표시줄·내비게이션 바 밑으로 들어가지 않게 */
+ padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
 button,input,select{font:inherit;color:inherit}
 button{background:none;border:0;border-radius:8px;min-height:40px;padding:0 12px;cursor:pointer}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
@@ -46,7 +48,7 @@ main{flex:1;display:flex;min-height:0}
 #sel .cur i{border-color:#fff}
 #msg{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);background:var(--pane);border:1px solid var(--line);border-radius:12px;padding:14px 18px;text-align:center;max-width:88%}
 #msg button{background:var(--acc);color:#1a1608;margin-top:8px}
-#ring{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9;width:min(460px,94vw);background:#ff9f5a;color:#1a1005;border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:12px;font-weight:700;box-shadow:0 8px 30px #000a}
+#ring{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:9;width:min(460px,94vw);background:#ff9f5a;color:#1a1005;border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:12px;font-weight:700;box-shadow:0 8px 30px #000a}
 #ring div{flex:1}#ring button{background:#1a1005;color:#fff;flex:none}
 .al small{display:block;color:var(--mute);font-size:12px}.al span{flex:1}.al.off b{color:var(--mute);font-weight:400}
 label.row em{display:block;font-style:normal;color:var(--mute);font-size:12px;line-height:1.35}
@@ -54,7 +56,7 @@ label.row em{display:block;font-style:normal;color:var(--mute);font-size:12px;li
 .tagk{font-size:11px;color:var(--mute);border:1px solid var(--line);border-radius:5px;padding:1px 5px;margin-left:6px;font-weight:400}
 #srv{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:14px 0}#srv h2{margin-top:0}#srv input{width:100%;margin:4px 0}#srv .ok{color:#43c78a}#srv .bad{color:#ff9f5a}
 #hint{color:#ff9f5a}
-#upd{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:8;background:var(--acc);color:#1a1608;font-weight:700;box-shadow:0 6px 24px #000a}
+#upd{position:fixed;left:50%;bottom:calc(64px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:8;background:var(--acc);color:#1a1608;font-weight:700;box-shadow:0 6px 24px #000a}
 #now{position:absolute;right:84px;bottom:34px;background:var(--pane);border:1px solid var(--line);font-size:13px}
 [hidden]{display:none!important}
 aside{width:320px;flex:none;border-left:1px solid var(--line);display:flex;flex-direction:column;background:var(--pane)}
@@ -305,7 +307,7 @@ const upC=()=>S.ind.kr?'#f0524f':'#2fb984',dnC=()=>S.ind.kr?'#4a8cff':'#f0524f';
 function step(r,n){const x=r/n,e=10**Math.floor(Math.log10(x)),m=x/e;return(m<1.5?1:m<3.5?2:m<7.5?5:10)*e}
 function line(a,y,c,w=1.4){g.strokeStyle=c;g.lineWidth=w;g.beginPath();let on=false;for(let i=M.i0;i<=M.i1;i++){if(!(i in a)||isNaN(a[i])){on=false;continue}on?g.lineTo(X(i),y(a[i])):g.moveTo(X(i),y(a[i]));on=true}g.stroke()}
 function tag(y,t,bg,fg='#fff'){g.fillStyle=bg;g.fillRect(plotW,y-10,AX,20);g.fillStyle=fg;g.fillText(t,plotW+6,y)}
-function paint(){const r=devicePixelRatio||1;g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,W,H);if(!B.length||W<50)return;
+function paint(){const r=devicePixelRatio||1;g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,W,H);if(!B.length||W<50||H<100)return;
   g.font='12px "Noto Sans KR","Noto Sans CJK KR",sans-serif';g.textBaseline='middle';plotW=W-AX;
   V.right=Math.max(Math.min(5,B.length),Math.min(B.length-1+plotW/V.bw*.7,V.right));
   M.i0=Math.max(0,Math.floor(iX(0)));M.i1=Math.min(B.length-1,Math.ceil(iX(plotW)));if(M.i0<40)more();
@@ -410,9 +412,9 @@ $('#now').onclick=()=>{V.right=B.length-1+Math.min(8,60/V.bw);draw()};
 /* 아래에서 올라온 창의 높이 조절. 차트가 너무 작아지기 전까지는 차트를 줄이고, 그보다 크면 화면을 덮는다 */
 const grip=$('#grip'),sheet=$('#sheet');let shr=.42,gd=null;
 try{const v=+localStorage.getItem('mychart-sheet');if(v>=.2&&v<=1)shr=v}catch{}
-const shMax=()=>$('nav').getBoundingClientRect().top;
+const shMax=()=>$('nav').getBoundingClientRect().top-$('header').getBoundingClientRect().top;
 function size(h){const A=$('aside'),max=shMax();h=Math.max(0,Math.min(max,h));const room=A.classList.contains('shut')?0:Math.max(0,Math.min(h,$('main').clientHeight-$('#tools').offsetHeight-$('nav').offsetHeight-170));A.style.setProperty('--sh',h+'px');A.style.setProperty('--room',room+'px');sheet.classList.toggle('full',h>=max-1)}
-const fit=()=>{if(innerWidth<=860)size(shMax()*shr)};
+const fit=()=>{if(innerWidth<=860){$('aside').style.setProperty('--room','0px');size(shMax()*shr)}};
 function settle(h){const m=shMax();if(h<m*.16)$('aside').classList.add('shut');else{shr=h>m*.92?1:Math.max(.2,h/m);try{localStorage.setItem('mychart-sheet',shr.toFixed(3))}catch{}}fit()}
 grip.onpointerdown=e=>{if(gd)return;grip.dataset.m='';try{grip.setPointerCapture(e.pointerId)}catch{}gd={id:e.pointerId,y:e.clientY,h:sheet.offsetHeight,m:false};grip.classList.add('drag')};
 grip.onpointermove=e=>{if(!gd||e.pointerId!==gd.id)return;const d=gd.y-e.clientY;if(Math.abs(d)>4)gd.m=true;if(gd.m)size(gd.h+d)};

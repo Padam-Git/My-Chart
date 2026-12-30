@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#12110f">
-<meta name="app-version" content="2026.12.30-2">
+<meta name="app-version" content="2026.12.30-3">
 <title>나만의 차트</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -123,7 +123,7 @@ const KR={BTC:'비트코인',ETH:'이더리움',XRP:'리플',SOL:'솔라나',DOG
 const isF=s=>s.startsWith('F:'),isK=s=>/^[KNYA]:/.test(s),won=s=>s.startsWith('K:'),base=s=>s.replace(/^[A-Z]:/,''),nick=s=>KR[s]||S.names[s]||'',lb=s=>esc(won(s)&&nick(s)||base(s)),cur=s=>won(s)?'원':isK(s)?'달러':'USDT',pair=s=>base(s)+'USDT',esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),nm=s=>isK(s)?won(s)?base(s)+' · 국내주식':esc(nick(s))+' · 미국주식':esc(KR[s]?KR[s]+(isF(s)?' · 선물':''):isF(s)?'주식·원자재 선물':'코인');
 const COL=['#5fd0e6','#f3efe6','#43c78a','#c58cff'];
 const TOOLS=[['cur','이동','M5 3l6 16 2.500-6.500L20 10z'],['line','추세선','M4 19L20 5M4 19h.01M20 5h.01'],['h','수평선','M3 12h18'],['v','수직선','M12 3v18'],['box','박스','M4 6h16v12H4z'],['mag','자석','M6 4v8a6 6 0 0012 0V4M6 8h4M14 8h4M10 4v8a2 2 0 004 0V4M6 4h4M14 4h4'],['undo','되돌리기','M9 7L4 12l5 5M4 12h10a5 5 0 010 10'],['clr','전체삭제','M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13']];
-const DEF=()=>({sym:'BTC',tf:'1d',ver:4,watch:['BTC','ETH'],ind:{ma:true,mal:true,bb:false,dc:false,tr:false,vw:false,vol:true,macd:false,adx:false,mo:false,atr:false,kr:true},per:{a:20,b:60,c:200,dc:20,trn:22,trm:3,mo:90},mag:true,awake:false,alerts:[],draws:{},names:{}});
+const DEF=()=>({sym:'BTC',tf:'1d',ver:4,watch:['BTC','ETH'],ind:{ma:true,mal:true,bb:false,dc:false,tr:false,vw:false,vol:true,macd:false,adx:false,mo:false,atr:false,kr:true},per:{a:20,b:60,c:200,dc:20,trn:22,trm:3,mo:90},mag:true,st1:true,awake:false,alerts:[],draws:{},names:{}});
 
 /* ---------- 저장 ---------- */
 const okSym=s=>typeof s==='string'&&/^((F:)?[A-Z0-9]{1,20}|K:[0-9A-Z]{6,7}|[NYA]:[A-Z0-9.\/]{1,12})$/.test(s);
@@ -138,7 +138,7 @@ function clean(o){const d=DEF();if(!o||typeof o!=='object')return d;
   for(const[k,a,b]of[['c',2,400],['dc',2,400],['trn',2,200],['mo',1,400]])d.per[k]=Math.round(num(o.per?.[k],a,b,d.per[k]));d.per.trm=num(o.per?.trm,.5,10,3);
   if(!(o.ver>=4))d.ind.mal=true;
   for(const s in o.names||{})if(okSym(s)&&isK(s)&&typeof o.names[s]==='string')d.names[s]=o.names[s].slice(0,40);
-  d.mag=o.mag!==false;d.awake=o.awake===true;
+  d.mag=o.mag!==false;d.st1=o.st1!==false;d.awake=o.awake===true;
   if(Array.isArray(o.alerts))d.alerts=o.alerts.filter(a=>a&&okSym(a.s)&&Number.isFinite(a.p)&&a.p>0&&['up','dn'].includes(a.d)).slice(0,50).map(a=>({id:/^[\w-]{8,40}$/.test(a.id)?a.id:newId(),s:a.s,p:a.p,d:a.d,on:a.on===true,at:Number.isFinite(a.at)?a.at:0}));
   for(const s in o.draws||{})if(okSym(s)&&Array.isArray(o.draws[s]))d.draws[s]=o.draws[s].filter(q=>q&&['line','h','v','box'].includes(q.k)&&[q.a?.t,q.a?.p,q.b?.t,q.b?.p].every(Number.isFinite)).map(q=>({k:q.k,a:{t:q.a.t,p:q.a.p},b:{t:q.b.t,p:q.b.p},c:COL[q.c]?+q.c:0}));
   return d}
@@ -292,7 +292,28 @@ function calc(){const c=B.map(b=>b.c),Z=S.ind,Q=S.per;I={a:sma(c,Q.a),b:sma(c,Q.
   if(Z.mal)I.c=sma(c,Q.c);if(Z.dc){I.du=ext(B.map(b=>b.h),Q.dc,(p,x)=>p>x);I.dl=ext(B.map(b=>b.l),Q.dc,(p,x)=>p<x)}if(Z.tr)I.tr=trail(B,Q.trn,Q.trm);if(Z.vw&&S.tf!=='1M')I.vw=vwap(B);if(Z.adx)I.adx=adx(B,14);if(Z.atr)I.atr=atr(B,14).map((x,i)=>x/c[i]*100);if(Z.mo)I.mo=c.map((x,i)=>i>=Q.mo?(x/c[i-Q.mo]-1)*100:NaN);
   const m=sma(c,20);I.up=[];I.lo=[];m.forEach((x,i)=>{if(isNaN(x)){I.up.push(NaN);I.lo.push(NaN);return}let s=0;for(let j=i-19;j<=i;j++)s+=(c[j]-x)**2;s=2*Math.sqrt(s/20);I.up.push(x+s);I.lo.push(x-s)});
   const f=ema(c,12),s=ema(c,26);I.macd=f.map((x,i)=>x-s[i]);I.sg=ema(I.macd,9);
-  draw()}
+  box1();draw()}
+
+/* ---------- 1전략: 최근 200거래일 박스 ---------- */
+/* 위쪽은 고가가 가장 높은 날의 종가, 아래쪽은 저가가 가장 낮은 날의 종가. 어떤 봉을 보든 일봉으로 계산하고, 오늘 봉도 포함 */
+const BN=200,BC='#9fe05f';let DB={k:'',b:[],at:0,busy:false,err:false},BX=null;
+function boxOf(L){L=L.slice(-BN);if(!L.length)return null;let h=L[0],l=L[0];for(const b of L){if(b.h>=h.h)h=b;if(b.l<=l.l)l=b}return{n:L.length,t:L[0].t,h,l}}
+async function dayBars(){const s=S.sym,q=DB=DB.k===s?DB:{k:s,b:[],at:0,busy:false,err:false};if(q.busy||Date.now()-q.at<(q.err?3e4:6e5))return;q.busy=true;q.at=Date.now();
+  try{q.b=(isK(s)?await stkBars(s,'1d',undefined,3):await api(`klines?symbol=${pair(s)}&interval=1d&limit=${BN}`,isF(s))).map(bar);q.err=false}catch{q.err=true}
+  q.busy=false;if(DB===q&&S.tf!=='1d'&&B.length){box1();draw()}}
+function box1(){BX=null;if(S.st1&&B.length){if(S.tf==='1d')BX=boxOf(B);else{if(DB.k!==S.sym||!DB.b.length||Date.now()>=DB.b[DB.b.length-1].t+864e5)dayBars();
+    if(DB.k===S.sym&&DB.b.length){const e=DB.b[DB.b.length-1],c=B[B.length-1].c;if(Date.now()<e.t+864e5){e.c=c;e.h=Math.max(e.h,c);e.l=Math.min(e.l,c)}BX=boxOf(DB.b)}}}fillB()}
+const day1=t=>{const d=new Date(t);return d.getUTCFullYear()+'.'+p2(d.getUTCMonth()+1)+'.'+p2(d.getUTCDate())};
+const boxN=()=>B.length-t2i(BX.t);
+function fillB(){const el=$('#bx');if(!el)return;const f=(n,b,k,v)=>`<div class="row w"><span style="flex:1"><b>${n}</b><small>${day1(b.t)} ${k} ${fp(S.sym,v)}</small></span><b>${fp(S.sym,b.c)}</b></div>`;
+  el.innerHTML=!S.st1?'':!BX?`<p>${DB.err&&S.tf!=='1d'?'일봉 시세를 불러오지 못했어요. 잠시 후 다시 시도합니다.':'시세를 불러오는 중…'}</p>`:f('박스 위',BX.h,'최고가',BX.h.h)+f('박스 아래',BX.l,'최저가',BX.l.l)+(BX.n<BN?`<p>일봉이 ${BX.n}개뿐이라 그만큼으로 계산했어요.</p>`:'');
+  $('#bv').hidden=!BX||S.tf==='4h'}
+function drawBox(){const x1=X(t2i(BX.t))-V.bw/2,x2=X(B.length-1)+V.bw/2,a=Y(BX.h.c),b=Y(BX.l.c);g.fillStyle=g.strokeStyle=BC;g.lineWidth=1.6;g.globalAlpha=.09;g.fillRect(x1,Math.min(a,b),x2-x1,Math.abs(b-a));g.globalAlpha=1;g.strokeRect(x1,Math.min(a,b),x2-x1,Math.abs(b-a))}
+/* 선 이름. 선이 화면 위나 아래로 벗어나 있으면 가장자리에 화살표와 가격으로 표시 */
+function boxTag(top){const x1=X(t2i(BX.t)),x2=X(B.length-1);if(x2<0||x1>plotW)return;g.font='12px "Noto Sans KR","Noto Sans CJK KR",sans-serif';
+  for(const[b,t,up]of[[BX.h,'최고가 날 종가',true],[BX.l,'최저가 날 종가',false]]){const y=Y(b.c),out=y<M.top?'▲ ':y>M.bot?'▼ ':'',s=out+BX.n+'일 '+t+(out?' '+fmt(b.c,M.d):''),w=g.measureText(s).width,x=Math.max(8,Math.min(plotW-w-8,x1+6)),yy=out==='▲ '?top:out?M.bot-12:Math.max(top,Math.min(M.bot-12,y+(up?12:-12)));
+    g.fillStyle='#12110fb8';g.fillRect(x-3,yy-8,w+6,16);g.fillStyle=BC;g.fillText(s,x,yy)}}
+function seeBox(){if(!BX)return;V.bw=Math.max(1,Math.min(60,plotW/(boxN()+6)));V.right=B.length-1+3;cross=null;if(innerWidth<=860)$('aside').classList.add('shut');draw()}
 
 /* ---------- 좌표 ---------- */
 const X=i=>plotW-(V.right-i)*V.bw,iX=x=>V.right-(plotW-x)/V.bw;
@@ -324,12 +345,14 @@ function paint(){const r=devicePixelRatio||1;g.setTransform(r,0,0,r,0,0);g.clear
   for(let i=M.i0;i<=M.i1;i++){const b=B[i],x=X(i),c=b.c>=b.o?U:N;g.fillStyle=c;
     if(S.ind.vol&&vm){g.globalAlpha=.28;const h=b.v/vm*M.h*.16;g.fillRect(x-bw/2,M.bot-h,bw,h);g.globalAlpha=1}
     g.fillRect(Math.round(x)-.5,Y(b.h),1,Math.max(1,Y(b.l)-Y(b.h)));const y=Y(Math.max(b.o,b.c));g.fillRect(x-bw/2,y,bw,Math.max(1,Y(Math.min(b.o,b.c))-y))}
+  if(BX)drawBox();
   if(S.ind.bb){line(I.up,Y,'#8fa39a');line(I.lo,Y,'#8fa39a')}
   if(I.du){line(I.du,Y,'#6f9bd1');line(I.dl,Y,'#6f9bd1')}if(I.tr){line(I.tr.up,Y,'#43c78a',2);line(I.tr.dn,Y,'#ff7aa8',2)}if(I.vw)line(I.vw,Y,'#f3efe6',1.8);if(I.c)line(I.c,Y,'#ff9f5a',2);
   if(S.ind.ma){line(I.a,Y,'#e9c46a');line(I.b,Y,'#c58cff')}
   g.setLineDash([7,5]);g.lineWidth=1.3;for(const a of S.alerts)if(a.on&&a.s===S.sym){const y=Y(a.p);g.strokeStyle=g.fillStyle='#ff9f5a';g.beginPath();g.moveTo(0,y);g.lineTo(plotW,y);g.stroke();g.fillText('알림',8,y-9)}g.setLineDash([]);
   D().forEach((q,i)=>shape(q,i===sel));if(temp)shape(temp,true);
   g.restore();
+  if(BX)for(const b of[BX.h,BX.l]){const y=Y(b.c);if(y>=M.top&&y<=M.bot)tag(y,fmt(b.c,M.d),BC,'#1a1608')}
   const L=B[B.length-1],ly=Y(L.c),lc=L.c>=L.o?U:N;if(ly>M.top-20&&ly<M.bot){g.setLineDash([3,3]);g.strokeStyle=lc;g.beginPath();g.moveTo(0,ly);g.lineTo(plotW,ly);g.stroke();g.setLineDash([]);tag(ly,fmt(L.c,M.d),lc)}
   for(const q of D())if(q.k==='h'){const y=Y(q.a.p);if(y>M.top&&y<M.bot)tag(y,fmt(q.a.p,M.d),COL[q.c],'#1a1608')}
   for(const a of S.alerts)if(a.on&&a.s===S.sym){const y=Y(a.p);if(y>M.top&&y<M.bot)tag(y,fmt(a.p,M.d),'#ff9f5a','#1a1005')}
@@ -343,6 +366,7 @@ function paint(){const r=devicePixelRatio||1;g.setTransform(r,0,0,r,0,0);g.clear
     g.restore()});
   const b=B[ci];g.fillStyle=b.c>=b.o?U:N;const lg=W<600?`시 ${fmt(b.o,M.d)} 고 ${fmt(b.h,M.d)} 저 ${fmt(b.l,M.d)} 종 ${fmt(b.c,M.d)}`:`${dt(b.t,1)}   시 ${fmt(b.o,M.d)}  고 ${fmt(b.h,M.d)}  저 ${fmt(b.l,M.d)}  종 ${fmt(b.c,M.d)}  (${pct((b.c/b.o-1)*100)})`;g.fillText(lg,8,13,W-12);
   let lx=8,lz=30;for(let[q,t,c]of[[S.ind.ma,'이평 '+S.per.a,'#e9c46a'],[S.ind.ma,'이평 '+S.per.b,'#c58cff'],[I.c,'이평 '+S.per.c,'#ff9f5a'],[S.ind.bb,'볼린저','#8fa39a'],[I.du,'돈치안 '+S.per.dc,'#6f9bd1'],[I.tr,'ATR 추적선',I.tr&&isNaN(I.tr.up[ci])?'#ff7aa8':'#43c78a'],[I.vw,'VWAP','#f3efe6']])if(q){if(/^(이평|돈치안)/.test(t)&&B.length<+t.split(' ')[1])t+=' (봉 부족)';const w=g.measureText(t).width;if(lx+w>plotW-8){lx=8;lz+=17}g.fillStyle=c;g.fillText(t,lx,lz);lx+=w+12}
+  if(BX)boxTag(lz+18);
   if(cross){const x=X(ci);g.setLineDash([4,4]);g.strokeStyle='#8a8478';g.beginPath();g.moveTo(x,0);g.lineTo(x,bot);if(cross.y<M.bot){g.moveTo(0,cross.y);g.lineTo(plotW,cross.y)}g.stroke();g.setLineDash([]);if(cross.y<M.bot)tag(cross.y,fmt(pY(cross.y),M.d),'#4a463d');g.fillStyle='#4a463d';const tx=Math.max(58,Math.min(plotW-58,x));g.fillRect(tx-58,H-22,116,20);g.fillStyle='#fff';g.textAlign='center';g.fillText(dt(b.t,1),tx,H-11);g.textAlign='left'}
   $('#now').hidden=X(B.length-1)<=plotW}
 const pts=q=>({x1:X(t2i(q.a.t)),y1:Y(q.a.p),x2:X(t2i(q.b.t)),y2:Y(q.b.p)});
@@ -435,7 +459,7 @@ function panel(soft){const p=$('#panel');if(soft&&tab==='w')return fillQ();if(so
     +'<h2>변동성·손절</h2>'+chk('tr','ATR 추적선','변동성에 맞춰 따라 올라가는 손절 기준선')+nu('per.trn','ATR 기간',S.per.trn)+nu('per.trm','ATR 배수',S.per.trm,.5)+chk('atr','ATR (14)','한 봉의 평균 움직임을 가격 대비 %로 표시')+chk('bb','볼린저밴드 (20, 2)','평소 변동 범위')
     +'<h2>거래량</h2>'+chk('vol','거래량')+chk('vw','VWAP','거래량을 반영한 평균가. 4시간봉은 주간, 일봉은 월간, 주봉은 연간 기준. 월봉에서는 표시 안 함')
     +'<h2>표시</h2>'+chk('kr','상승 빨강, 하락 파랑');
-  if(tab==='s')p.innerHTML='<h2>내 전략</h2><p>아직 등록된 전략이 없어요. 구상한 전략을 이 자리에 넣을 예정입니다.</p>';
+  if(tab==='s'){p.innerHTML=`<h2>1전략</h2><label class="row"><span>200일 박스<em>최근 200거래일 중 최고가를 찍은 날의 종가와 최저가를 찍은 날의 종가를 박스로 표시. 오늘 봉도 포함</em></span><input type="checkbox" id="s1" ${S.st1?'checked':''}></label><div id="bx"></div><button class="btn" id="bv" style="width:100%;margin-top:10px" hidden>차트에서 박스 전체 보기</button>`;fillB()}
   if(tab==='a'){const c=tick[S.sym]?.c;p.innerHTML=`<form id="af"><label class="row">종목<select id="as">${syms().map(x=>`<option value="${x}">${lb(x)}</option>`).join('')}</select></label><label class="row"><span>가격 (<span id="cu">${cur(S.sym)}</span>)</span><input type="number" inputmode="decimal" step="any" id="ap" style="width:150px" value="${c||''}"></label><div class="row">${[-5,-3,3,5].map(x=>`<button type="button" class="btn" style="flex:1;padding:0" data-pc="${x}">${x>0?'+':''}${x}%</button>`).join('')}</div><button class="on" style="width:100%;margin-top:6px">알림 추가</button></form><p id="ae" role="status"></p><p id="hint"></p><h2>내 알림</h2><div id="al"></div><div id="srv"><h2>화면이 꺼져도 알림 받기</h2>${SV?'<p id="svs"></p><div class="row"><button class="btn" id="sx">화면 끄고 시험</button><button class="btn" id="su">연결 해제</button></div><p id="sm" role="status">가격에 닿으면 1~2분 안에 폰 알림이 오고, 확인을 누를 때까지 다시 울립니다.</p>':canPush()?'<form id="sf"><input type="text" id="sa" inputmode="url" autocapitalize="none" autocomplete="off" placeholder="서버 주소 (…workers.dev)" aria-label="서버 주소"><input type="password" id="sp" autocomplete="current-password" placeholder="비밀번호 (8자 이상)" aria-label="비밀번호" style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px"><button class="on" style="width:100%;margin-top:4px">연결하고 알림 켜기</button></form><p id="sm" role="status">처음 연결할 때 넣은 비밀번호가 이 서버의 비밀번호가 됩니다.</p>':'<p>크롬에서 웹 주소로 열면 쓸 수 있어요.</p>'}</div><h2>화면이 열려 있을 때</h2>${navigator.wakeLock?`<label class="row">화면 꺼짐 막기<input type="checkbox" id="aw" ${S.awake?'checked':''}></label>`:''}<div class="row"><button class="btn" id="at">소리 시험</button>${!SV&&'Notification'in window&&Notification.permission==='default'&&matchMedia('(pointer:fine)').matches?'<button class="btn" id="an">PC 알림창 허용</button>':''}</div>${SV?'':'<p>서버를 연결하기 전에는 이 화면이 열려 있을 때만 울립니다.</p>'}`;$('#as').value=S.sym;fillA()}
   if(tab==='b')p.innerHTML=`<h2>저장 상태</h2><p>${canSave?'그린 선과 설정은 이 브라우저에 자동 저장됩니다. 방문 기록을 지우면 함께 사라질 수 있어요.':'이 환경에서는 자동 저장이 되지 않습니다. 닫기 전에 아래 내용을 복사해 두세요.'}</p><h2>내보내기·가져오기</h2><textarea id="tx" spellcheck="false" aria-label="백업 내용"></textarea><div class="row"><button class="btn" id="ex">내보내기</button><button class="btn" id="im">가져오기</button></div><p id="bm">내보내기를 누르면 백업 글자가 나옵니다. 다른 기기에서 붙여넣고 가져오기를 누르세요.</p><h2>앱 버전</h2><div class="row"><span style="flex:1">${VER}</span><button class="btn" id="uv">새 버전 확인</button></div><p id="um" role="status"></p>`}
 function fillQ(){for(const el of document.querySelectorAll('[data-q]')){const q=tick[el.dataset.q];if(!q)continue;const r=(q.c/q.o-1)*100;el.textContent=fp(el.dataset.q,q.c);const s=document.createElement('small');s.textContent=isNaN(r)?'':pct(r);s.className=cls(r);el.append(s)}}
@@ -455,11 +479,13 @@ pn.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.id==='uv'){$('#um').textContent='확인 중…';update(false).then(m=>{const q=$('#um');if(q)q.textContent=m})}
   if(b.id==='an')Notification.requestPermission().then(x=>{b.textContent=x==='granted'?'허용됨':'허용되지 않음'});
   if(b.id==='ex'){$('#tx').value=JSON.stringify(S);$('#tx').select();const m=$('#bm');(navigator.clipboard?.writeText($('#tx').value)||Promise.reject()).then(()=>m.textContent='복사했습니다.',()=>m.textContent='위 글자를 길게 눌러 복사하세요.')}
+  if(b.id==='bv')seeBox();
   if(b.id==='im'){try{const o=JSON.parse($('#tx').value);if(!Array.isArray(o?.watch))throw 0;S=clean(o);save();tfs();load();panel();$('#bm').textContent='가져왔습니다.'+(SV?' 가격 알림은 서버에 있는 목록을 그대로 씁니다.':'');sync()}catch{$('#bm').textContent='백업 내용이 올바르지 않아요.'}}});
 pn.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='af'){$('#ae').textContent='추가 중…';addAlert($('#as').value,+$('#ap').value).then(m=>{const q=$('#ae');if(q)q.textContent=m||'추가했어요.'});return}if(e.target.id==='sf'){const b=e.target.querySelector('button');b.disabled=true;$('#sm').textContent='연결 중…';link($('#sa').value,$('#sp').value).then(m=>{b.disabled=false;const q=$('#sm');if(m&&q)q.textContent=m})}});
 pn.addEventListener('input',e=>{if(e.target.id==='ad'){$('#am').textContent='';find()}});
 pn.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(d.i){S.ind[d.i]=t.checked;css();save();calc()}
   if(d.n){const[a,k]=d.n.split('.');if(t.value!=='')S[a][k]=+t.value;S=clean(S);t.value=S[a][k];save();calc()}
+  if(t.id==='s1'){S.st1=t.checked;save();box1();draw()}
   if(t.id==='aw'){S.awake=t.checked;save();awake()}
   if(t.id==='as'){$('#cu').textContent=cur(t.value);const c=tick[t.value]?.c;$('#ap').value=c||''}});
 const css=()=>{document.documentElement.style.setProperty('--up',upC());document.documentElement.style.setProperty('--dn',dnC())};

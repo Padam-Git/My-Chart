@@ -2,8 +2,9 @@
    1분마다 시세를 확인하고, 도달하면 폰·PC에 시스템 알림(Web Push)을 보냅니다.
    "확인"을 누를 때까지 다시 보냅니다. 비밀번호와 키는 모두 서버 저장소에만 있습니다. */
 import { Stock, isStock, isOpen } from './stock.js';
+import { signals, lvl, walk } from './signal.js';
 const SITE = 'https://padam-git.github.io';
-const MIN = 60000, MAX = 50, MAXSYM = 20, MAXSUB = 6;
+const MIN = 60000, MAX = 50, MAXSYM = 20, MAXSUB = 6, DAY = 864e5, MAXPOS = 200;
 const enc = new TextEncoder();
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const un64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -68,11 +69,22 @@ export async function candles(s, n, ref) {
 /* ---------- 저장소 + 감시 ---------- */
 const num = x => typeof x === 'number' && Number.isFinite(x);
 const money = p => p.toLocaleString('en-US', { maximumFractionDigits: p >= 100 ? 2 : p >= 1 ? 4 : 8 });
+/* 내 매매 기록과 전략 신호 */
+const okSym = s => /^(F:)?[A-Z0-9]{1,20}$/.test(s) || isStock(s), okId = i => typeof i === 'string' && /^[\w-]{8,40}$/.test(i), pos = x => num(x) && x > 0;
+const left = x => { const r = x.q - x.sells.reduce((a, e) => a + e.q, 0); return r > x.q * 1e-9 ? r : 0 }, live = x => left(x) > 0 && !lvl(x).end;
+const KIND = { tp: '절반 매도', all: '전량 매도 (익절)', tp2: '나머지 매도 (익절)', be: '나머지 매도 (매수가로 내려옴)', sl: '전량 매도 (손절)', day: '매도 (보유 기간 끝)' };
+const WHY = { '손절': 'sl', '익절': 'all', '모두 익절': 'tp2', '절반 익절': 'be', '기간 만료': 'day' };
+const pc = (a, b) => (a >= b ? '+' : '') + ((a / b - 1) * 100).toFixed(1) + '%', qty = q => +q.toPrecision(8) + '';
+const moved = (x, g) => `매수가 ${money(x.p)}, 신호 가격 ${money(g.px)} (${pc(g.px, x.p)})`;
+const okSell = e => e && okId(e.id) && pos(e.p) && pos(e.q) && pos(e.t);
+const RULE = { n: [5, 200], w: [1, 300], m: [5, 400], m2: [5, 400, 1], rs: [2, 200, 1], v: [.1, 20], a: [.1, 50], tp: [.1, 500], tp2: [.1, 900, 1], sl: [.1, 95], d: [1, 400] };
+const readRule = (r, keys = Object.keys(RULE)) => { const o = {}; for (const k of keys) { const [a, b, opt] = RULE[k], v = r?.[k] ?? null; if (v === null ? !opt : !num(v) || v < a || v > b) return null; o[k] = v } return o };
 export class Watch {
   constructor(state, env) {
     this.db = state.storage; this.env = env; this.stock = new Stock(state.storage, env);
     state.blockConcurrencyWhile(async () => {
       this.s = await this.db.get('s') || { auth: null, tok: [], subs: [], al: [], ak: '', next: 0, rep: 0, ok: {}, fail: {}, beat: 0, bad: 0, until: 0, err: '' };
+      this.s.pos ||= []; this.s.sg ||= null;
       if (!this.s.vapid) {
         const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
         this.s.vapid = { pub: b64(await crypto.subtle.exportKey('raw', k.publicKey)), priv: await crypto.subtle.exportKey('jwk', k.privateKey) };
@@ -81,11 +93,12 @@ export class Watch {
     });
   }
   save() { return this.db.put('s', this.s) }
-  pend() { return this.s.al.filter(a => a.hit && !a.ack) }
+  pend() { return [...this.s.al.filter(a => a.hit && !a.ack), ...this.s.pos.flatMap(x => x.sig.filter(g => !g.ack))] }
   view() {
     const s = this.s, now = Date.now();
     return { key: s.vapid.pub, beat: s.beat, subs: s.subs.length, err: s.err, bad: Object.keys(s.fail).filter(k => now - s.fail[k].at > 3 * MIN),
-      al: s.al.map(a => ({ id: a.id, s: a.s, n: a.n, p: a.p, d: a.d, on: a.on, at: a.hit?.at || 0, px: a.hit?.px || 0, pend: !!a.hit && !a.ack, test: !!a.test })) };
+      al: s.al.map(a => ({ id: a.id, s: a.s, n: a.n, p: a.p, d: a.d, on: a.on, at: a.hit?.at || 0, px: a.hit?.px || 0, pend: !!a.hit && !a.ack, test: !!a.test })),
+      pos: s.pos, sg: s.sg && { on: s.sg.on, r: s.sg.r, w: s.sg.w.map(c => c.s), log: s.sg.log, wait: s.sg.w.filter(c => s.sg.day[c.s] !== Math.floor(now / DAY) * DAY).length } };
   }
   async fetch(q) {
     const path = new URL(q.url).pathname, J = (o, st = 200) => Response.json(o, { status: st }), s = this.s;
@@ -121,7 +134,7 @@ export class Watch {
       if (!/^[\w-]{8,40}$/.test(a.id) || !(/^(F:)?[A-Z0-9]{1,20}$/.test(a.s) || isStock(a.s)) || !num(a.p) || a.p <= 0 || !['up', 'dn'].includes(a.d)) return '알림 내용이 올바르지 않아요.';
       const rest = s.al.filter(x => x.id !== a.id);
       if (rest.filter(x => !x.test).length >= MAX) return '알림은 50개까지 저장돼요.';
-      if (new Set([...rest.filter(x => x.on).map(x => x.s), a.s]).size > MAXSYM) return '알림을 켤 수 있는 종목은 20개까지예요.';
+      if (new Set([...rest.filter(x => x.on).map(x => x.s), ...s.pos.filter(live).map(x => x.s), a.s]).size > MAXSYM) return '알림을 켤 수 있는 종목은 20개까지예요.';
       s.al = [{ id: a.id, s: a.s, n: String(a.n || a.s).slice(0, 30), p: a.p, d: a.d, on: a.on !== false, mk: now, ref: num(a.ref) && a.ref > 0 ? a.ref : 0, hit: null, ack: false }, ...rest];
     } else if (b.op === 'off') { const a = s.al.find(x => x.id === b.id); if (a) { a.on = false; a.hit = null } }
     else if (b.op === 'del') s.al = s.al.filter(x => x.id !== b.id);
@@ -131,6 +144,33 @@ export class Watch {
       const u = b.sub || {}; if (!okPush(u.endpoint) || u.endpoint.length > 1000 || !/^[\w-]{80,100}$/.test(u.keys?.p256dh) || !/^[\w-]{16,40}$/.test(u.keys?.auth)) return '이 브라우저의 알림 주소를 쓸 수 없어요.';
       s.subs = [...s.subs.filter(x => x.endpoint !== u.endpoint && x.endpoint !== b.old), { endpoint: u.endpoint, keys: { p256dh: u.keys.p256dh, auth: u.keys.auth } }].slice(-MAXSUB); s.err = '';
     } else if (b.op === 'unsub') s.subs = s.subs.filter(x => x.endpoint !== b.endpoint);
+    else if (b.op === 'pput') {
+      const x = b.x || {}, r = readRule(x.r, ['tp', 'tp2', 'sl', 'd']), sells = x.sells || [], sig = x.sig || [];
+      if (!okId(x.id) || !okSym(x.s) || !pos(x.p) || !pos(x.q) || !pos(x.t) || x.t % DAY || x.t > now + DAY || !r || !Array.isArray(sells) || sells.length > 20 || !sells.every(okSell) || !Array.isArray(sig) || sig.length > 3 || !sig.every(g => g && Object.hasOwn(KIND, g.k) && pos(g.at) && pos(g.px))) return '매매 기록이 올바르지 않아요.';
+      if (s.pos.some(y => y.id === x.id)) return;
+      if (s.pos.length >= MAXPOS) return '매매 기록은 200개까지 저장돼요. 지난 기록을 지워 주세요.';
+      if (new Set([...s.al.filter(a => a.on).map(a => a.s), ...s.pos.filter(live).map(y => y.s), x.s]).size > MAXSYM) return '알림을 켤 수 있는 종목은 20개까지예요.';
+      s.pos.unshift({ id: x.id, s: x.s, n: String(x.n || x.s).slice(0, 30), p: x.p, q: x.q, t: x.t, r, from: now, ref: pos(b.ref) ? b.ref : 0, sells: sells.map(e => ({ id: e.id, p: e.p, q: e.q, t: e.t })), sig: sig.map(g => ({ k: g.k, at: g.at, px: g.px, ack: true })) });
+    } else if (b.op === 'psell') {
+      const x = s.pos.find(y => y.id === b.id), e = b.e; if (!x || !okSell(e)) return '판 기록이 올바르지 않아요.';
+      if (x.sells.some(y => y.id === e.id)) return;
+      if (x.sells.length >= 20) return '판 기록은 한 매매에 20번까지예요.';
+      if (e.q > left(x) * (1 + 1e-9)) return '남은 수량보다 많아요.';
+      x.sells.push({ id: e.id, p: e.p, q: e.q, t: e.t }); x.from = now; for (const g of x.sig) g.ack = true;
+    } else if (b.op === 'pundo') { const x = s.pos.find(y => y.id === b.id); if (x?.sells.at(-1)?.id === b.eid) { x.sells.pop(); x.from = now } }
+    else if (b.op === 'pdel') s.pos = s.pos.filter(x => x.id !== b.id);
+    else if (b.op === 'sig') {
+      const o = s.sg || { on: false, r: null, w: [], st: {}, day: {}, tried: {}, buy: {}, log: [] };
+      if (b.on === false) o.on = false;
+      else {
+        const r = readRule(b.r), W = b.w; if (!r) return '전략 탭의 기준값을 먼저 모두 넣어 주세요.';
+        if (!Array.isArray(W) || W.length > 30 || !W.every(c => c && /^[A-Z0-9]{1,20}$/.test(c.s))) return '관심 종목이 올바르지 않아요.';
+        if (!o.on || JSON.stringify(r) !== JSON.stringify(o.r)) { o.st = {}; o.day = {} }
+        o.on = true; o.r = r; o.w = W.map(c => ({ s: c.s, n: String(c.n || c.s).slice(0, 30) })); o.tried = {};
+        for (const k of ['st', 'day', 'buy']) for (const c in o[k]) if (!o.w.some(y => y.s === c)) delete o[k][c];
+      }
+      s.sg = o;
+    }
     else if (b.op === 'test') await this.db.setAlarm(now + 15000);
     else return '모르는 요청이에요.';
   }
@@ -140,10 +180,13 @@ export class Watch {
   async ring() {
     const s = this.s, L = this.pend(); if (!L.length) return; s.rep++;
     s.next = s.rep > 32 ? 9e15 : Date.now() + (s.rep < 15 ? 2 : 10) * MIN;   // 2분 간격 30분, 이후 10분 간격 3시간
-    const t = a => a.test ? '시험 알림이 잘 도착했어요' : `${a.n} ${money(a.p)} ${a.d === 'up' ? '이상' : '이하'} 도달`;
-    const hm = a => new Date(a.hit.at + 9 * 36e5).toISOString().slice(11, 16);
-    await this.push({ tag: 'price', k: s.ak, t: L.length > 1 ? `가격 알림 ${L.length}건` : t(L[0]),
-      b: (L.length > 1 ? L.slice(0, 5).map(a => `${hm(a)} ${t(a)}`).join('\n') : L[0].test ? '확인을 누르면 사라집니다.' : `${hm(L[0])} 기준 ${money(L[0].hit.px)}`) + (s.rep > 1 ? '\n아직 확인하지 않은 알림이에요.' : '') });
+    const hm = t => new Date(t + 9 * 36e5).toISOString().slice(11, 16), mine = new Map(s.pos.flatMap(x => x.sig.map(g => [g, x])));
+    const I = L.map(a => {
+      const x = mine.get(a); if (!x) return { at: a.hit.at, t: a.test ? '시험 알림이 잘 도착했어요' : `${a.n} ${money(a.p)} ${a.d === 'up' ? '이상' : '이하'} 도달`, b: a.test ? '확인을 누르면 사라집니다.' : `${hm(a.hit.at)} 기준 ${money(a.hit.px)}` };
+      return { at: a.at, my: 1, t: `[내 매매] ${x.n} ${KIND[a.k]} 신호`, b: `${hm(a.at)} · ${moved(x, a)}\n팔 수량 ${qty(a.k === 'tp' ? Math.min(left(x), x.q / 2) : left(x))}` };
+    });
+    await this.push({ tag: 'price', k: s.ak, t: I.length > 1 ? `${I.every(i => i.my) ? '[내 매매] 매도 신호' : I.some(i => i.my) ? '매도 신호와 가격 알림' : '가격 알림'} ${I.length}건` : I[0].t,
+      b: (I.length > 1 ? I.slice(0, 5).map(i => `${hm(i.at)} ${i.t}`).join('\n') : I[0].b) + (s.rep > 1 ? '\n아직 확인하지 않은 알림이에요.' : '') });
   }
   async push(m) {
     const s = this.s, text = JSON.stringify(m); let e = '';
@@ -157,25 +200,60 @@ export class Watch {
     }));
     s.err = s.subs.length ? e : '알림 받을 기기가 없어요';
   }
+  /* 전략 신호: 하루 봉이 마감되면 관심 코인을 1분에 4개씩 다시 계산. 산 뒤의 매도 가격은 cron이 1분마다 확인 */
+  async daily(G, now, news) {
+    const today = Math.floor(now / DAY) * DAY; if (now < today + 15000) return;
+    const todo = G.w.filter(c => G.day[c.s] !== today && !(G.tried[c.s] > now - 5 * MIN)).slice(0, 4); if (!todo.length) return;
+    const bars = async (s, end) => (await get(`https://data-api.binance.vision/api/v3/klines?symbol=${s}USDT&interval=1d&limit=1000${end ? '&endTime=' + end : ''}`)).map(k => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }));
+    const R = G.r;
+    if (this.bt?.day !== today) try { const b = await bars('BTC'); if (b.at(-1).t < today) return; this.bt = { day: today, b: [...await bars('BTC', b[0].t - 1), ...b] } } catch { return }
+    await Promise.all(todo.map(async ({ s: k }) => {
+      G.tried[k] = now; let L; try { L = await bars(k) } catch { return }
+      if (G.r !== R || !G.w.some(c => c.s === k) || L.length < 2 || L.at(-1).t < today) return;      // 기다리는 동안 바뀐 설정은 다음 번에
+      const A = signals(L, L.length - 1, this.bt.b, R).L, x = A.at(-1), o = G.st[k]; G.day[k] = today; delete G.tried[k];
+      const add = (q, kind, px) => { const g = { k: kind, at: now, px, ack: true }; q.sig.push(g); news.push({ c: k, x: q, g }) };
+      if (o && !lvl(o).end) {                                          // 1분 확인이 놓친 매도를 일봉으로 보충
+        const y = A.find(a => a.s === o.s);
+        if (!y) delete G.st[k]; else { if (y.half && !o.sig.length) add(o, 'tp', y.tp); if (y.end && !lvl(o).end) add(o, WHY[y.why], y.out) }
+      }
+      if (!x?.t || x.end || x.s === G.st[k]?.s) return;
+      const n = G.st[k] = { s: x.s, t: x.t, p: x.p, r: R, from: x.t === today && !x.half && now - today < 90 * MIN ? today : now, sig: x.half ? [{ k: 'tp', at: x.half, px: x.tp, ack: true }] : [] };
+      delete this.s.ok[k];
+      if (x.s === today - DAY && G.buy[k] !== x.s) { G.buy[k] = x.s; news.push({ c: k, x: n, g: { k: 'buy', at: now, px: L.at(-1).c } }) }
+    }));
+  }
+  async tell(G, news) {
+    const I = news.map(({ c, x, g }) => { const n = G.w.find(y => y.s === c)?.n || c, v = lvl({ ...x, sig: [] }); return { c, k: g.k, at: g.at, px: g.px, p: x.p,
+      t: `[전략] ${n} ${g.k === 'buy' ? '매수' : KIND[g.k]} 신호`, b: g.k === 'buy' ? `매수가 ${money(x.p)}, 현재 ${money(g.px)}\n${v.two ? '절반 익절' : '익절'} ${money(v.tp)}, 손절 ${money(v.sl)}` : moved(x, g) } });
+    G.log = [...I.map(({ c, k, at, px, p }) => ({ c, k, at, px, p })).reverse(), ...G.log].slice(0, 20);
+    await this.push({ tag: 'sig-' + Math.floor(Date.now() / MIN), t: I.length > 1 ? `[전략] 신호 ${I.length}건` : I[0].t, b: I.length > 1 ? I.slice(0, 6).map(i => i.t.slice(5)).join('\n') : I[0].b });
+  }
   async cron() {
     if (this.busy) return; this.busy = true;
     try {
-      const s = this.s, now = Date.now(), L = [...new Set(s.al.filter(a => a.on).map(a => a.s))]; let hit = false; const warn = [];
+      const s = this.s, now = Date.now(), G = s.sg?.on ? s.sg : null, news = [], own = [...s.al.filter(a => a.on), ...s.pos.filter(live)].map(a => a.s); let hit = false; const warn = [];
+      const held = G ? Object.keys(G.st).filter(k => !lvl(G.st[k]).end) : [], L = [...new Set([...own, ...held])];
+      const wait = new Set(L.length > 30 ? held.filter((k, i) => !own.includes(k) && (i + Math.floor(now / MIN)) % 2) : []);   // 한 번에 부를 수 있는 횟수 제한 때문에 번갈아 확인
       for (const k of Object.keys(s.fail)) if (!L.includes(k)) delete s.fail[k];
       for (const k of Object.keys(s.ok)) if (!L.includes(k)) delete s.ok[k];
       await Promise.all(L.map(async k => {
+        if (wait.has(k)) return;
         const st = isStock(k); if (st && !isOpen(k)) { delete s.fail[k]; return }      // 장이 닫힌 동안은 쉼
-        const A = s.al.filter(a => a.on && a.s === k), ref = A.find(a => a.ref)?.ref;
-        const n = Math.min(100, Math.max(2, Math.ceil((now - (s.ok[k] || now)) / MIN) + 2)), c = st ? await this.stock.quote(k).then(q => [{ t: now, h: q.c, l: q.c, c: q.c }], () => null) : await candles(k, n, ref);
-        if (!c) { const f = s.fail[k] ||= { at: now, w: false }; if (!f.w && now - f.at >= 10 * MIN) { f.w = true; warn.push(A[0].n) } return }
+        const A = [...s.al.filter(a => a.on && a.s === k), ...s.pos.filter(x => x.s === k && live(x))], ref = A.find(a => a.ref)?.ref || G?.st[k]?.p;
+        const n = Math.min(100, Math.max(2, Math.ceil((now - (s.ok[k] || Math.min(now, G?.st[k]?.from || now))) / MIN) + 2)), c = st ? await this.stock.quote(k).then(q => [{ t: now, h: q.c, l: q.c, c: q.c }], () => null) : await candles(k, n, ref);
+        if (!c) { const f = s.fail[k] ||= { at: now, w: false }; if (!f.w && now - f.at >= 10 * MIN) { f.w = true; warn.push(A[0]?.n || k) } return }
         delete s.fail[k]; s.ok[k] = now; const z = c[c.length - 1];
         for (const a of s.al) if (a.on && a.s === k) {                  // 기다리는 동안 바뀐 목록도 반영
           const up = a.d === 'up', f = (up ? z.c >= a.p : z.c <= a.p) ? z.c : (x => x && (up ? x.h : x.l))(c.find(x => x.t >= a.mk && (up ? x.h >= a.p : x.l <= a.p)));
           if (f) { a.on = false; a.hit = { at: Date.now(), px: f }; a.ack = false; hit = true } else a.ref = z.c;
         }
+        for (const x of s.pos) if (x.s === k && live(x)) { if (walk(x, c, now).length) hit = true; x.ref = z.c }
+        const x = G?.st[k]; if (x) for (const g of walk(x, c, now)) news.push({ c: k, x, g });
       }));
+      if (G) await this.daily(G, now, news);
       s.beat = Date.now();
       if (hit) await this.fresh(); else if (this.pend().length && now >= s.next - 20000) await this.ring();
+      if (G && news.length && s.sg.on) await this.tell(G, news);
       if (warn.length) await this.push({ tag: 'warn', t: '가격 감시가 멈췄어요', b: `${warn.slice(0, 5).join(', ')} 시세를 10분 넘게 받지 못했어요. 거래소 앱에서 직접 확인해 주세요.` });
       await this.save();
     } finally { this.busy = false }

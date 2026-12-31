@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#12110f">
-<meta name="app-version" content="2026.12.31-2">
+<meta name="app-version" content="2026.12.31-3">
 <title>나만의 차트</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -122,13 +122,13 @@ const KR={BTC:'비트코인',ETH:'이더리움',XRP:'리플',SOL:'솔라나',DOG
 const isF=s=>s.startsWith('F:'),isK=s=>/^[KNYA]:/.test(s),won=s=>s.startsWith('K:'),base=s=>s.replace(/^[A-Z]:/,''),nick=s=>KR[s]||S.names[s]||'',lb=s=>esc(won(s)&&nick(s)||base(s)),cur=s=>won(s)?'원':isK(s)?'달러':'USDT',pair=s=>base(s)+'USDT',esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),nm=s=>isK(s)?won(s)?base(s)+' · 국내주식':esc(nick(s))+' · 미국주식':esc(KR[s]?KR[s]+(isF(s)?' · 선물':''):isF(s)?'주식·원자재 선물':'코인');
 const COL=['#5fd0e6','#f3efe6','#43c78a','#c58cff'];
 const TOOLS=[['cur','이동','M5 3l6 16 2.500-6.500L20 10z'],['line','추세선','M4 19L20 5M4 19h.01M20 5h.01'],['h','수평선','M3 12h18'],['v','수직선','M12 3v18'],['box','박스','M4 6h16v12H4z'],['mag','자석','M6 4v8a6 6 0 0012 0V4M6 8h4M14 8h4M10 4v8a2 2 0 004 0V4M6 4h4M14 4h4'],['undo','되돌리기','M9 7L4 12l5 5M4 12h10a5 5 0 010 10'],['clr','전체삭제','M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13']];
-const DEF=()=>({sym:'BTC',tf:'1d',ver:4,watch:['BTC','ETH'],ind:{dc:false,vw:false,vol:true,atr:false,kr:true},per:{dc:20},rule:{n:null,w:null,m:null,v:null,a:null,tp:null,tp2:null,sl:null,d:null},sg:true,mag:true,st1:true,awake:false,alerts:[],draws:{},names:{}});
+const DEF=()=>({sym:'BTC',tf:'1d',ver:4,watch:['BTC','ETH'],ind:{dc:false,vw:false,vol:true,atr:false,kr:true},per:{dc:20},rule:{n:null,w:null,m:null,m2:null,rs:null,v:null,a:null,tp:null,tp2:null,sl:null,d:null},sg:true,mag:true,st1:true,awake:false,alerts:[],draws:{},names:{}});
 
 /* ---------- 저장 ---------- */
 const okSym=s=>typeof s==='string'&&/^((F:)?[A-Z0-9]{1,20}|K:[0-9A-Z]{6,7}|[NYA]:[A-Z0-9.\/]{1,12})$/.test(s);
 const newId=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
 /* 매수·매도 기준: 값은 공개 저장소에 두지 않고 앱에서 입력받아 이 기기에만 저장. [키, 최소, 최대, 소수 허용] */
-const RULE=[['n',5,200,0],['w',1,300,1],['m',5,400,0],['v',.1,20,1],['a',.1,50,1],['tp',.1,500,1],['tp2',.1,900,1],['sl',.1,95,1],['d',1,400,0]];
+const RULE=[['n',5,200,0],['w',1,300,1],['m',5,400,0],['m2',5,400,0],['rs',2,200,0],['v',.1,20,1],['a',.1,50,1],['tp',.1,500,1],['tp2',.1,900,1],['sl',.1,95,1],['d',1,400,0]];
 function clean(o){const d=DEF();if(!o||typeof o!=='object')return d;
   const num=(v,a,b,f)=>Number.isFinite(+v)&&v!==''&&v!==null?Math.min(b,Math.max(a,+v)):f;
   if(Array.isArray(o.watch)){const w=[...new Set(o.watch.filter(okSym))].slice(0,30);if(w.length)d.watch=w;if(!(o.ver>=3)&&w.join()==='BTC,ETH,XRP,SOL')d.watch=['BTC','ETH']}
@@ -320,17 +320,19 @@ function fillB(){const el=$('#bx');if(!el)return;const f=x=>fp(S.sym,x),now=BX?.
   $('#bv').hidden=!BX?.length||S.tf==='4h'}
 /* ---------- 매수·매도 신호 (코인 현물, 마감된 일봉 기준) ---------- */
 let SG=null,gKey='',BT={m:null,at:0,try:0,busy:false,err:false};
-const spot=()=>!isF(S.sym)&&!isK(S.sym),split=R=>R.tp2!==null&&R.tp2>R.tp,ruleOk=()=>RULE.every(([k])=>k==='tp2'||S.rule[k]!==null),sigOn=()=>S.sg&&spot()&&ruleOk();
+const OPT=['tp2','m2','rs'];/* 비워 두면 그 조건을 쓰지 않음 */
+const spot=()=>!isF(S.sym)&&!isK(S.sym),split=R=>R.tp2!==null&&R.tp2>R.tp,ruleOk=()=>RULE.every(([k])=>OPT.includes(k)||S.rule[k]!==null),sigOn=()=>S.sg&&spot()&&ruleOk();
 /* 비트코인 일봉 종가. need: 마감 값이 필요한 마지막 봉의 시작 시각 */
 async function btcBars(need){if(BT.busy||BT.at>=need+DAY||Date.now()-BT.try<3e4)return;BT.busy=true;BT.try=Date.now();
-  try{const at=Date.now(),b=(await api('klines?symbol=BTCUSDT&interval=1d&limit=1000')).map(bar);BT.m=b;BT.at=at;BT.err=false}catch{BT.err=true}
+  try{const at=Date.now(),u='klines?symbol=BTCUSDT&interval=1d&limit=1000',b=(await api(u)).map(bar),o=BT.m?.length>b.length?BT.m:(await api(u+'&endTime='+(b[0].t-1)).catch(()=>[])).map(bar);BT.m=o.filter(x=>x.t<b[0].t).concat(b);BT.at=at;BT.err=false}catch{BT.err=true}
   BT.busy=false;if(B.length){box1();draw()}}
 /* L의 앞 n개가 마감된 봉. 신호 다음 봉 시가에 사고, 같은 날 손절과 익절에 모두 닿으면 손절로 봄.
    나머지 익절(tp2)이 있으면 tp에서 절반을 팔고 손절을 매수가로 올림. 절반을 판 날 종가가 매수가 이하면 그날 나머지도 매수가에 판 것으로 봄 */
-function signals(L,n,T,R){const h=ext(L.map(b=>b.h),R.n,(p,x)=>p>x),l=ext(L.map(b=>b.l),R.n,(p,x)=>p<x),a=atr(L,14),v=sma(L.map(b=>b.v),20),bm=sma(T.map(b=>b.c),R.m),ok=new Map(T.map((b,i)=>[b.t,isNaN(bm[i])?null:b.c>bm[i]]));
-  const test=i=>{const b=L[i];return{box:(h[i]/l[i]-1)*100,top:h[i],vol:b.v/v[i],atr:a[i]/b.c*100,btc:ok.get(b.t)??null}},pass=q=>[q.box<R.w,q.c>q.top,q.btc===true,q.vol>R.v,q.atr<R.a];
+function signals(L,n,T,R){const h=ext(L.map(b=>b.h),R.n,(p,x)=>p>x),l=ext(L.map(b=>b.l),R.n,(p,x)=>p<x),a=atr(L,14),v=sma(L.map(b=>b.v),20),tc=T.map(b=>b.c),up=n=>{const q=sma(tc,n);return new Map(T.map((b,i)=>[b.t,isNaN(q[i])?null:b.c>q[i]]))},ok=up(R.m),o2=R.m2===null?null:up(R.m2),ti=new Map(T.map((b,i)=>[b.t,i]));
+  const rel=i=>{const k=ti.get(L[i].t),d=R.rs;return i<d||!(k>=d)?NaN:(L[i].c/L[i-d].c-tc[k]/tc[k-d])*100};
+  const test=i=>{const b=L[i];return{box:(h[i]/l[i]-1)*100,top:h[i],vol:b.v/v[i],atr:a[i]/b.c*100,btc:ok.get(b.t)??null,b2:o2?.get(b.t)??null,rel:R.rs===null?NaN:rel(i)}},pass=q=>[q.box<R.w,q.c>q.top,q.btc===true,q.vol>R.v,q.atr<R.a,R.m2===null?null:q.b2===true,R.rs===null?null:q.rel<=0];/* null: 쓰지 않는 조건 */
   const out=[];let now=null;
-  for(let i=0;i<n;i++){const q={...test(i),c:L[i].c,t:L[i].t},p=pass(q);if(i===n-1)now={q,p};if(!p.every(Boolean))continue;
+  for(let i=0;i<n;i++){const q={...test(i),c:L[i].c,t:L[i].t},p=pass(q);if(i===n-1)now={q,p};if(p.includes(false))continue;
     const x={s:L[i].t,t:0,p:0,end:0,out:0,r:0,why:''};out.push(x);const e=i+1;if(e>=L.length)break;x.t=L[e].t;x.p=L[e].o;x.tp=x.p*(1+R.tp/100);x.sl=x.p*(1-R.sl/100);
     const two=split(R);x.tp2=two?x.p*(1+R.tp2/100):0;x.half=0;let got=0,j=e;
     for(;j<L.length;j++){const b=L[j],z=(w,y)=>{x.why=w;x.out=y;x.end=b.t;x.r=((got+(x.half?.5:1)*y/x.p)*.998001-1)*100};
@@ -349,8 +351,9 @@ function fillG(){const el=$('#sg');if(!el)return;const f=x=>fp(S.sym,x),row=(a,b
   if(!SG?.now){el.innerHTML=`<p>${DB.err||BT.err?'일봉 시세를 불러오지 못했어요. 잠시 후 다시 시도합니다.':'시세를 불러오는 중…'}</p>`;return}
   const{q,p}=SG.now,A=SG.L,x=A[A.length-1],hold=x&&!x.end&&x.t,wait=x&&!x.t,done=A.filter(a=>a.end),win=done.filter(a=>a.r>0).length,n1=v=>isNaN(v)?'–':v.toFixed(1),m=(o,t,v)=>row(`${o?'✅':'⬜'} ${t}`,v);
   el.innerHTML=(wait?'<p><b class="up">매수 신호가 나왔어요.</b> 다음 날 시가가 매수 가격이에요.</p>':hold?`<p><b class="up">${x.t===SG.z?'오늘 매수 신호가 나왔어요.':'보유 구간'}</b> ${day1(x.t)} 시가 매수 기준</p>`+row('매수',f(x.p))+(x.tp2?(x.half?row('절반 익절 완료',day1(x.half)):row('절반 익절',f(x.tp)))+row('나머지 익절',f(x.tp2))+(x.half?row('나머지 손절 (매수가)',f(x.p)):row('손절',f(x.sl))+'<p>절반을 익절하면 나머지 손절은 매수가로 올립니다.</p>'):row('익절',f(x.tp))+row('손절',f(x.sl)))+row('늦어도 파는 날',day1(x.t+R.d*DAY)):'<p>지금은 매수 신호가 없어요.</p>')
+    +(R.m2===null||R.rs===null?'<p>'+[R.m2===null&&'"비트코인 장기 이평 기간"',R.rs===null&&'"수익률 비교 기간"'].filter(Boolean).join('과 ')+' 값이 비어 있어 그 조건은 빼고 계산해요.</p>':'')
     +(split(R)?'':`<p>${R.tp2===null?'"나머지 익절" 값을 넣으면 분할 매도로 계산합니다. 지금은 첫 익절에서 모두 파는 것으로 계산해요.':'"나머지 익절"은 "절반 익절"보다 커야 해요. 지금은 첫 익절에서 모두 파는 것으로 계산해요.'}</p>`)
-    +`<h2>조건 ${p.filter(Boolean).length}/5 · ${day1(q.t)} 마감</h2>`+m(p[0],'박스 폭',n1(q.box)+'%')+m(p[1],'박스 위로 돌파',isNaN(q.top)?'–':f(q.top))+m(p[2],'비트코인이 이평 위',q.btc===null?'–':q.btc?'위':'아래')+m(p[3],'거래량',n1(q.vol)+'배')+m(p[4],'ATR',n1(q.atr)+'%')
+    +`<h2>조건 ${p.filter(Boolean).length}/${p.filter(x=>x!==null).length} · ${day1(q.t)} 마감</h2>`+m(p[0],'박스 폭',n1(q.box)+'%')+m(p[1],'박스 위로 돌파',isNaN(q.top)?'–':f(q.top))+m(p[2],`비트코인이 ${R.m}일 이평 위`,q.btc===null?'–':q.btc?'위':'아래')+(p[5]===null?'':m(p[5],`비트코인이 ${R.m2}일 이평 위`,q.b2===null?'–':q.b2?'위':'아래'))+(p[6]===null?'':m(p[6],`${R.rs}일 수익률이 비트코인 이하`,isNaN(q.rel)?'–':(q.rel>0?'+':'')+q.rel.toFixed(1)+'%p'))+m(p[3],'거래량',(isNaN(q.vol)?'–':q.vol.toFixed(2))+'배')+m(p[4],'ATR',n1(q.atr)+'%')
     +(done.length?`<h2>지난 신호 · ${done.length}번 중 ${win}번 수익</h2>`+done.slice(-5).reverse().map(a=>row(`<b class="${cls(a.r)}">${a.why}</b><small>${day1(a.t)} ~ ${day1(a.end).slice(5)}</small>`,pct(a.r))).join('')+'<p>수수료 0.2%를 뺀 값이고, 최근 약 1,000일 안의 신호입니다.</p>':'<p>최근 약 1,000일 안에 끝난 신호가 없어요.</p>')}
 function drawSig(){const put=(t,y,s,c,up)=>{const x=X(t2i(t));if(x<-20||x>plotW+20)return;g.textAlign='center';g.strokeStyle='#12110f';g.lineWidth=4;g.fillStyle=c;const z=Math.max(M.top+8,Math.min(M.bot-8,Y(y)+(up?-14:14)));g.strokeText(s,x,z);g.fillText(s,x,z);g.textAlign='left'};
   for(const a of SG.L){if(!a.t)continue;const x1=X(t2i(a.t)),x2=a.end?X(t2i(a.end)):plotW;if(x2>=0&&x1<=plotW)for(const[p,c]of[[a.tp,upC()],...(a.tp2?[[a.tp2,upC()]]:[]),[a.half?a.p:a.sl,dnC()]]){g.strokeStyle=c;g.globalAlpha=a.end?.45:1;g.lineWidth=1.2;g.setLineDash([4,3]);g.beginPath();g.moveTo(x1,Y(p));g.lineTo(x2,Y(p));g.stroke();g.setLineDash([]);g.globalAlpha=1}
@@ -498,7 +501,7 @@ const nu=(k,n,v,s=1)=>`<label class="row">${n}<input type="number" inputmode="de
 function panel(soft){const p=$('#panel');if(soft&&tab==='w')return fillQ();if(soft)return;
   if(tab==='w'){p.innerHTML='<input type="text" id="ad" placeholder="코인·주식 검색 (예: 리플, 테슬라)" aria-label="종목 검색" style="width:100%" autocomplete="off"><p id="am" role="status"></p><div id="fr"></div><div id="wl">'+S.watch.map(s=>`<div class="row w ${s===S.sym?'cur':''}"><button class="go" data-s="${s}"><span><b>${lb(s)}</b><small>${nm(s)}</small></span><span data-q="${s}"></span></button><button data-r="${s}" aria-label="${lb(s)} 삭제">✕</button></div>`).join('')+'<p>국내·미국주식은 한국투자증권 시세(원, 달러), 코인은 바이낸스 현물 가격(USDT)입니다. "주식 선물"은 주가를 따라가는 바이낸스 선물 가격이라 실제 주가와 다를 수 있어요.</p></div>';fillQ()}
   if(tab==='s'){const R=S.rule;p.innerHTML='<h2>매수·매도 신호</h2><div id="sg"></div><label class="row"><span>차트에 신호 표시</span><input type="checkbox" id="s2" '+(S.sg?'checked':'')+'></label><h2>매수 기준</h2>'
-    +nu('rule.n','박스 기간 (일)',R.n)+nu('rule.w','박스 폭 (% 미만)',R.w,.1)+nu('rule.m','비트코인 이평 기간 (일)',R.m)+nu('rule.v','거래량 (20일 평균의 배수 초과)',R.v,.1)+nu('rule.a','ATR 14 (가격의 % 미만)',R.a,.1)
+    +nu('rule.n','박스 기간 (일)',R.n)+nu('rule.w','박스 폭 (% 미만)',R.w,.1)+nu('rule.m','비트코인 이평 기간 (일)',R.m)+nu('rule.m2','비트코인 장기 이평 기간 (일)',R.m2)+nu('rule.rs','비트코인과 수익률 비교 기간 (일)',R.rs)+nu('rule.v','거래량 (20일 평균의 배수 초과)',R.v,.1)+nu('rule.a','ATR 14 (가격의 % 미만)',R.a,.1)
     +'<h2>매도 기준</h2>'+nu('rule.tp','절반 익절 (%)',R.tp,.1)+nu('rule.tp2','나머지 익절 (%)',R.tp2,.1)+nu('rule.sl','손절 (%)',R.sl,.1)+nu('rule.d','최대 보유 (일)',R.d)+'<p>값은 이 기기에만 저장됩니다.</p>'
     +`<h2>1전략 · 박스권 (참고)</h2><label class="row"><span>박스권 감지<em>20일 이상 좁은 폭에서 위아래를 두 번 이상 오간 구간. 마감된 일봉의 종가 기준이고, 점선은 박스권으로 확인된 날</em></span><input type="checkbox" id="s1" ${S.st1?'checked':''}></label><div id="bx"></div><button class="btn" id="bv" style="width:100%;margin-top:10px" hidden>차트에서 최근 박스 보기</button>`
     +'<h2>참고 지표</h2>'+chk('vol','거래량')+chk('atr','ATR (14)','한 봉의 평균 움직임을 가격 대비 %로 표시')+chk('dc','돈치안 채널','직전 N개 봉의 최고·최저가. 벗어나면 돌파')+nu('per.dc','채널 기간',S.per.dc)+chk('vw','VWAP','거래량을 반영한 평균가. 4시간봉은 주간, 일봉은 월간, 주봉은 연간 기준. 월봉에서는 표시 안 함')

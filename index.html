@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#12110f">
-<meta name="app-version" content="2026.12.31-8">
+<meta name="app-version" content="2026.12.31-9">
 <title>나만의 차트</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -132,13 +132,15 @@ const okSym=s=>typeof s==='string'&&/^((F:)?[A-Z0-9]{1,20}|K:[0-9A-Z]{6,7}|[NYA]
 const newId=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
 /* 매수·매도 기준: 값은 공개 저장소에 두지 않고 앱에서 입력받아 이 기기에만 저장. [키, 최소, 최대, 소수 허용] */
 const RULE=[['n',5,200,0],['w',1,300,1],['m',5,400,0],['m2',5,400,0],['rs',2,200,0],['v',.1,20,1],['a',.1,50,1],['tp',.1,500,1],['tp2',.1,900,1],['sl',.1,95,1],['d',1,400,0]];
+/* 번호 없이 저장된 옛 선은 내용으로 번호를 만들어, 두 기기에 같은 선이 있으면 하나로 합쳐지게 함 */
+const hashId=t=>{let a=0x811c9dc5,b=5381;for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b,33)+c|0}return'old-'+(a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0')};
 /* 내 매매 기록 한 건 */
 const okPos=x=>{const P=v=>Number.isFinite(v)&&v>0,I=i=>typeof i==='string'&&/^[\w-]{8,40}$/.test(i),r=x?.r;if(!x||!I(x.id)||!okSym(x.s)||!P(x.p)||!P(x.q)||!P(x.t)||![r?.tp,r?.sl,r?.d].every(P))return null;
   return{id:x.id,s:x.s,p:x.p,q:x.q,t:x.t,from:P(x.from)?x.from:Date.now(),r:{tp:r.tp,tp2:P(r.tp2)?r.tp2:null,sl:r.sl,d:r.d},sells:(Array.isArray(x.sells)?x.sells:[]).filter(e=>e&&I(e.id)&&P(e.p)&&P(e.q)&&P(e.t)).map(e=>({id:e.id,p:e.p,q:e.q,t:e.t})),sig:(Array.isArray(x.sig)?x.sig:[]).filter(q=>q&&Object.hasOwn(KIND,q.k)&&P(q.at)&&P(q.px)).map(q=>({k:q.k,at:q.at,px:q.px,ack:q.ack!==false}))}};
 const KIND={tp:'절반 매도',all:'전량 매도 (익절)',tp2:'나머지 매도 (익절)',be:'나머지 매도 (매수가로 내려옴)',sl:'전량 매도 (손절)',day:'매도 (보유 기간 끝)'};
 function clean(o){const d=DEF();if(!o||typeof o!=='object')return d;
   const num=(v,a,b,f)=>Number.isFinite(+v)&&v!==''&&v!==null?Math.min(b,Math.max(a,+v)):f;
-  if(Array.isArray(o.watch)){const w=[...new Set(o.watch.filter(okSym))].slice(0,30);if(w.length)d.watch=w;if(!(o.ver>=3)&&w.join()==='BTC,ETH,XRP,SOL')d.watch=['BTC','ETH']}
+  if(Array.isArray(o.watch)){const w=[...new Set(o.watch.filter(okSym))].slice(0,120);if(w.length)d.watch=w;if(!(o.ver>=3)&&w.join()==='BTC,ETH,XRP,SOL')d.watch=['BTC','ETH']}
   d.sym=d.watch.includes(o.sym)?o.sym:d.watch[0];
   if(Object.hasOwn(TF,o.tf))d.tf=o.tf;
   for(const k in d.ind)if(typeof o.ind?.[k]==='boolean')d.ind[k]=o.ind[k];
@@ -146,17 +148,19 @@ function clean(o){const d=DEF();if(!o||typeof o!=='object')return d;
   d.ruleV=Number.isFinite(o.ruleV)?o.ruleV:0;d.ruleD=o.ruleD===true;
   for(const s in o.names||{})if(okSym(s)&&isK(s)&&typeof o.names[s]==='string')d.names[s]=o.names[s].slice(0,40);
   d.mag=o.mag!==false;d.st1=o.st1!==false;d.sg=o.sg!==false;d.awake=o.awake===true;
-  if(Array.isArray(o.alerts))d.alerts=o.alerts.filter(a=>a&&okSym(a.s)&&Number.isFinite(a.p)&&a.p>0&&['up','dn'].includes(a.d)).slice(0,50).map(a=>({id:/^[\w-]{8,40}$/.test(a.id)?a.id:newId(),s:a.s,p:a.p,d:a.d,on:a.on===true,at:Number.isFinite(a.at)?a.at:0}));
+  if(Array.isArray(o.alerts))d.alerts=o.alerts.filter(a=>a&&okSym(a.s)&&Number.isFinite(a.p)&&a.p>0&&['up','dn'].includes(a.d)).slice(0,50).map(a=>({id:typeof a.id==='string'&&/^[\w-]{8,40}$/.test(a.id)?a.id:newId(),s:a.s,p:a.p,d:a.d,on:a.on===true,at:Number.isFinite(a.at)?a.at:0}));
   if(Array.isArray(o.pos))d.pos=o.pos.map(okPos).filter(Boolean).slice(0,200);
-  for(const s in o.draws||{})if(okSym(s)&&Array.isArray(o.draws[s]))d.draws[s]=o.draws[s].filter(q=>q&&['line','h','v','box'].includes(q.k)&&[q.a?.t,q.a?.p,q.b?.t,q.b?.p].every(Number.isFinite)).map(q=>({k:q.k,a:{t:q.a.t,p:q.a.p},b:{t:q.b.t,p:q.b.p},c:COL[q.c]?+q.c:0}));
+  for(const s in o.draws||{})if(okSym(s)&&Array.isArray(o.draws[s]))d.draws[s]=o.draws[s].filter(q=>q&&['line','h','v','box'].includes(q.k)&&[q.a?.t,q.a?.p,q.b?.t,q.b?.p].every(Number.isFinite)).map(q=>{const z={k:q.k,a:{t:q.a.t,p:q.a.p},b:{t:q.b.t,p:q.b.p},c:COL[q.c]?+q.c:0};return{id:typeof q.id==='string'&&/^[\w-]{8,40}$/.test(q.id)?q.id:hashId(s+JSON.stringify(z)),...z}});
   return d}
 let canSave=true,S=DEF(),had=false,dirty=false;
+/* KB: 마지막으로 서버와 맞춘 내용 {u,v,d}. S와 어긋나면 지운 것으로 잘못 읽으므로 반드시 한 덩어리로 저장 */
+let KB=null,kvT=0;const okKB=o=>o&&typeof o.u==='string'&&Number.isFinite(o.v)&&o.d&&typeof o.d==='object'?{u:o.u,v:o.v,d:o.d}:null;
 /* 저장은 두 곳(localStorage, IndexedDB)에 하고, 한쪽이 비어 있으면 다른 쪽에서 복구 */
 const idb=new Promise((ok,no)=>{try{const q=indexedDB.open('mychart',1);q.onupgradeneeded=()=>q.result.createObjectStore('s');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)}catch(e){no(e)}});idb.catch(()=>{});
 const idbDo=(m,f)=>idb.then(d=>new Promise((ok,no)=>{const q=f(d.transaction('s',m).objectStore('s'));q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)}));
-try{const v=localStorage.getItem('mychart');if(v){S=clean(JSON.parse(v));had=true}localStorage.setItem('mychart-t','1')}catch{canSave=false}
-const save=()=>{dirty=true;const v=JSON.stringify(S);let ls=true;try{localStorage.setItem('mychart',v)}catch{ls=false}if(ls)canSave=true;idbDo('readwrite',o=>o.put(v,'main')).then(()=>canSave=true,()=>{if(!ls)canSave=false})};
-async function restore(){if(had)return;try{const v=await idbDo('readonly',o=>o.get('main'));if(v===undefined){await idbDo('readwrite',o=>o.put('1','test'));canSave=true;return}if(dirty)return;S=clean(JSON.parse(v));save()}catch{}}
+try{const v=localStorage.getItem('mychart');if(v){const o=JSON.parse(v);S=clean(o);KB=okKB(o.base);had=true}localStorage.setItem('mychart-t','1')}catch{canSave=false}
+const save=()=>{dirty=true;clearTimeout(kvT);kvT=setTimeout(()=>kvSync(),1200);const v=JSON.stringify({...S,base:KB});let ls=true;try{localStorage.setItem('mychart',v)}catch{ls=false}if(ls)canSave=true;idbDo('readwrite',o=>o.put(v,'main')).then(()=>canSave=true,()=>{if(!ls)canSave=false})};
+async function restore(){if(had)return;try{const v=await idbDo('readonly',o=>o.get('main'));if(v===undefined){await idbDo('readwrite',o=>o.put('1','test'));canSave=true;return}if(dirty)return;const o=JSON.parse(v);S=clean(o);KB=okKB(o.base);save()}catch{}}
 
 /* ---------- 상태 ---------- */
 let B=[],tick={},V={right:0,bw:8},W=0,H=0,plotW=0,M={},cross=null,tool='cur',sel=-1,temp=null,undo=[],gen=0,older=false,noMore=false,tab='w',raf=0;
@@ -251,12 +255,35 @@ const put=a=>({op:'put',a:{id:a.id,s:a.s,n:nick(a.s)||base(a.s),p:a.p,d:a.d,on:t
 async function srv(path,body,v=SV){const c=new AbortController(),id=setTimeout(()=>c.abort(),12000);let r,j;
   try{r=await fetch(v.u+path,{method:body?'POST':'GET',signal:c.signal,headers:{...(v.t?{authorization:'Bearer '+v.t}:{}),...(body?{'content-type':'application/json'}:{})},body:body&&JSON.stringify(body)});j=await r.json()}catch{throw Error('알림 서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.')}finally{clearTimeout(id)}
   if(!r.ok)throw Error(j.e||'알림 서버 오류 '+r.status);return j}
-function take(j){SI=j;svErr='';S.alerts=j.al.filter(a=>!a.test&&okSym(a.s)&&a.p>0).map(a=>({id:a.id,s:a.s,p:a.p,d:a.d==='dn'?'dn':'up',on:a.on===true,at:+a.at||0}));if(Array.isArray(j.pos))S.pos=j.pos.map(okPos).filter(Boolean);save();
+function take(j){SI=j;svErr='';S.alerts=j.al.filter(a=>!a.test&&okSym(a.s)&&a.p>0).map(a=>({id:a.id,s:a.s,p:a.p,d:a.d==='dn'?'dn':'up',on:a.on===true,at:+a.at||0}));for(const a of[...j.al,...(j.pos||[])])if(okSym(a.s)&&isK(a.s)&&!S.names[a.s]&&a.n&&a.n!==base(a.s))S.names[a.s]=String(a.n).slice(0,40);if(Array.isArray(j.pos))S.pos=j.pos.map(okPos).filter(Boolean);save();
   const L=[...j.al.filter(a=>a.pend),...S.pos.flatMap(x=>x.sig.filter(q=>!q.ack).map(q=>({x,q,id:x.id+q.k,at:q.at})))],k=L.map(a=>a.id+a.at).join();if(k&&k!==shown&&$('#ring').hidden){rung=[];for(const a of L)ring(a.x?sigSaid(a.x,a.q):a.test?'시험 알림이 도착했어요':said(a,+a.px))}else if(!k&&shown)hush();shown=k;
   if(S.alerts.some(a=>a.on&&!tick[a.s])||S.pos.some(x=>left(x)>0&&!tick[x.s])){quotes();connect()}fillA();fillT();draw();
   if(syncRule(j.rule))return;
   if(j.sg===null&&!sgAuto&&ruleOk()){sgAuto=true;sendSig(true)}}
 let sgAuto=false,rBusy=false;
+/* 관심 목록, 그린 선, 표시 설정을 서버와 맞춤. 마지막으로 맞춘 내용(KB)과 비교해 이 기기에서 더하고 지운 것만 보내고, 받은 전체를 반영.
+   처음 맞출 때는 지우는 것 없이 양쪽을 합친다. 보고 있는 종목과 봉, 창 높이, 화면 켜 두기는 기기마다 따로 */
+const SETS=['sg','mag','st1'];
+function flat(){const o={};for(const s of S.watch)o['w:'+s]={n:nick(s)};for(const s in S.draws)for(const q of S.draws[s]){q.id||=newId();o['d:'+s+' '+q.id]={k:q.k,a:{t:q.a.t,p:q.a.p},b:{t:q.b.t,p:q.b.p},c:q.c}}o['s:kr']=S.ind.kr;for(const k of SETS)o['s:'+k]=S[k];return o}
+const diff=(a,b)=>({set:Object.fromEntries(Object.entries(b).filter(([k,v])=>!(k in a)||k[0]!=='w'&&JSON.stringify(a[k])!==JSON.stringify(v))),del:Object.keys(a).filter(k=>/^[wd]:/.test(k)&&!(k in b))});
+let kBusy=false;
+async function kvSync(){if(!SV||kBusy||SI?.kv===undefined)return;if(temp||act){clearTimeout(kvT);kvT=setTimeout(kvSync,2000);return}
+  const u=SV.u,mine=flat();let D0=KB?.u===u?KB.d:null,x=D0&&diff(D0,mine);if(x&&!x.del.length&&!Object.keys(x.set).length&&SI.kv===KB.v)return;
+  kBusy=true;const call=b=>srv('/op',{op:'kv',...b});let retry=false;
+  try{let j=null;if(!D0){j=await call({});D0=j.doc;x={set:diff(D0,mine).set,del:[]};for(const k in x.set)if(k in D0)delete x.set[k];}
+    const E=Object.entries(x.set);for(let i=0;i<E.length||!i&&(x.del.length||!j);i+=150)j=await call({set:Object.fromEntries(E.slice(i,i+150)),del:i?[]:x.del});
+    if(!SV||SV.u!==u)return;if(temp||act){retry=true;return}
+    const L=diff(mine,flat()),T={...j.doc,...L.set};for(const k of L.del)delete T[k];/* 주고받는 사이 이 기기에서 바꾼 것 */
+    KB={u,v:j.kv,d:j.doc};if(SI)SI.kv=j.kv;svErr='';putKV(T);retry=!!L.del.length||!!Object.keys(L.set).length}
+  catch(e){svErr=e.message;fillS()}finally{kBusy=false;if(retry){clearTimeout(kvT);kvT=setTimeout(kvSync,1500)}}}
+function putKV(T){const w=[],draws={},was=flat(),sy=S.sym,cd=JSON.stringify(D());for(const k in T){const v=T[k];if(k[0]==='w'){const s=k.slice(2);w.push(s);if(isK(s)&&v.n)S.names[s]=v.n}else if(k[0]==='d'){const[s,id]=k.slice(2).split(' ');(draws[s]||=[]).push({id,...v})}}
+  const st=k=>typeof T['s:'+k]==='boolean'?T['s:'+k]:k==='kr'?S.ind.kr:S[k],moved=S.watch.join()!==w.join();
+  S=clean({...S,watch:w.length?w:S.watch,draws,ind:{kr:st('kr')},...Object.fromEntries(SETS.map(k=>[k,st(k)]))});save();
+  if(JSON.stringify(D())!==cd||S.sym!==sy){sel=-1;undo=[];showSel()}
+  if(moved){const el=$('#wl');if(el){el.innerHTML=wlH();fillQ()}}
+  if(S.sym!==sy)load();else if(moved){connect();quotes()}
+  if(['kr',...SETS].some(k=>was['s:'+k]!==st(k))){css();for(const[i,v]of[['s1',S.st1],['s2',S.sg]])if($('#'+i))$('#'+i).checked=v;const e=document.querySelector('[data-i=kr]');if(e)e.checked=S.ind.kr;if(B.length)calc()}
+  tools();draw()}
 /* 기준값을 서버와 맞춤. ruleV: 마지막으로 맞춘 서버 값의 번호, ruleD: 이 기기에서 바꾸고 아직 못 보냄.
    이 기기에 넣어 둔 값은 말없이 덮어쓰지 않는다. 한 번도 맞춘 적이 없는데 서로 다르면 전략 탭에서 고르게 함 */
 const sameR=(a,b)=>RULE.every(([k])=>(a?.[k]??null)===(b?.[k]??null));
@@ -280,9 +307,10 @@ async function subscribe(key){const g=await navigator.serviceWorker.register('sw
 async function link(u,pw){if(!canPush())return'크롬에서 웹 주소로 열어야 쓸 수 있어요.';
   const ask=Notification.requestPermission();u=u.trim().replace(/\/+$/,'');if(!/^https?:/.test(u))u='https://'+u;try{const x=new URL(u);if(x.protocol!=='https:'&&x.hostname!=='localhost')throw 0;u=x.origin}catch{return'서버 주소를 다시 확인해 주세요.'}
   if(await ask!=='granted')return'알림 권한이 꺼져 있어요. 주소창 왼쪽 아이콘 → 권한 → 알림을 허용해 주세요.';
-  try{const i=await srv('/',null,{u});if(i.app!=='my-chart-alert')throw Error('차트 알림 서버 주소가 아니에요.');const t=(await srv('/login',{pw},{u})).token,mine=S.alerts.filter(a=>a.on),mp=[...S.pos].reverse();SV={u,t};
+  try{const i=await srv('/',null,{u});if(i.app!=='my-chart-alert')throw Error('차트 알림 서버 주소가 아니에요.');const t=(await srv('/login',{pw},{u})).token,mine=S.alerts.filter(a=>a.on),gone=S.alerts.filter(a=>!a.on),mp=[...S.pos].reverse();SV={u,t};KB=null;S.ruleV=0;
     const j=await srv('/state'),e=await subscribe(j.key);if(e)throw Error(e);
     for(const a of mine)if(!S.alerts.some(b=>b.on&&b.s===a.s&&b.p===a.p)){const m=await op(put(a));if(m)throw Error(m)}
+    for(const a of gone)if(!S.alerts.some(b=>b.id===a.id)){const q=put(a);q.a.on=false;await srv('/op',q).catch(()=>{})}
     for(const x of mp){const m=await op(pput(x));if(m)throw Error(m)}
     localStorage.setItem('mychart-srv',JSON.stringify(SV));panel();if(isK(S.sym))load();else quotes();return''}catch(e){SV=null;SI=null;return e.name==='AbortError'||/push service|Registration failed/i.test(e.message)?'이 브라우저에서 알림 등록이 안 됐어요. 크롬에서 다시 해 주세요.':e.message}}
 async function unlink(){try{const q=await(await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();if(q){await srv('/op',{op:'unsub',endpoint:q.endpoint});await q.unsubscribe()}}catch{}SV=null;SI=null;shown='';try{localStorage.removeItem('mychart-srv')}catch{}panel()}
@@ -451,14 +479,11 @@ function fillT(force){const el=$('#tl');if(!el||sellId&&!force&&el.querySelector
     +(C.length?`<h2>끝난 매매 · ${C.length}번 중 ${win}번 수익</h2>`+C.map(x=>{const k=cost(x);return`<div class="row w"><span style="flex:1"><b>${lb(x.s)}</b><small>${day1(x.t)} · ${fp(x.s,x.p)}에 ${qn(x.q)}</small></span><span style="text-align:right"><b class="${cls(k.gain)}">${pct(k.r)}</b><small>${k.gain>0?'+':''}${fp(x.s,k.gain)} ${cur(x.s)}</small></span><button data-xu="${x.id}" aria-label="마지막 판 기록 취소">↩</button><button data-xd="${x.id}" aria-label="기록 삭제">✕</button></div>`}).join('')+'<p>수수료를 빼기 전 금액입니다. ↩는 마지막 판 기록을 취소합니다.</p>':'');fillP()}
 function fillP(){for(const el of document.querySelectorAll('[data-tq]')){const x=S.pos.find(y=>y.id===el.dataset.tq),c=x&&tick[x.s]?.c;if(!c)continue;const r=(c/x.p-1)*100;el.textContent=`${fp(x.s,c)} ${pct(r)}`;el.className=cls(r)}}
 /* 전략 신호 알림: 서버가 쓸 관심 코인과 기준값을 보냄 */
-const coins=()=>S.watch.filter(s=>!isF(s)&&!isK(s));let sgT=0;
+const coins=()=>S.watch.filter(s=>!isF(s)&&!isK(s));
 const sendSig=on=>op(on?{op:'sig',on:true,r:SI?.rule?.r||S.rule,w:coins().map(s=>({s,n:nick(s)||s}))}:{op:'sig',on:false});
-const sigSync=()=>{clearTimeout(sgT);sgT=setTimeout(()=>{if(SV&&SI?.sg?.on&&!sgSame())sendSig(true)},1500)};
-const sgSame=()=>SI.sg.w.join()===coins().join();
 function fillSg(){const el=$('#sga');if(!el)return;if(!SV){el.innerHTML='<p>아래에서 서버를 연결하면 전략의 매수·매도 신호도 폰으로 받을 수 있어요.</p>';return}const q=SI?.sg;if(!SI||q===undefined){el.innerHTML='<p>확인 중…</p>';return}
   el.innerHTML=`<label class="row"><span>관심 코인의 매수·매도 신호 받기<em>매수는 매일 오전 9시 마감 뒤 몇 분 안에, 매도는 가격에 닿으면 1~2분 안에 옵니다. 주식과 선물은 빠집니다.</em></span><input type="checkbox" id="s3" ${q?.on?'checked':''}></label>`
-    +(!q?.on?(ruleOk()?'':'<p>"전략" 탭의 기준값을 먼저 모두 넣어 주세요.</p>'):`<p>지금 보는 코인: ${q.w.map(esc).join(', ')||'없음'}</p>`+(sgSame()?'':'<p>이 기기의 관심 코인이 알림에 쓰는 것과 달라요.</p><button class="btn" id="sgm" style="width:100%">이 기기의 관심 코인으로 바꾸기</button>')
-      +(q.log.length?'<h2>최근 전략 신호</h2>'+q.log.slice(0,5).map(x=>`<div class="row w"><span style="flex:1"><b>${esc(x.c)} ${x.k==='buy'?'매수':KIND[x.k]||''}</b><small>${hm(x.at)}</small></span><b>${fp(x.c,x.px)}</b></div>`).join(''):''))}
+    +(!q?.on?(ruleOk()?'':'<p>"전략" 탭의 기준값을 먼저 모두 넣어 주세요.</p>'):`<p>알림 대상("종목" 탭의 코인): ${q.w.map(esc).join(', ')||'없음'}</p>`+(q.log.length?'<h2>최근 전략 신호</h2>'+q.log.slice(0,5).map(x=>`<div class="row w"><span style="flex:1"><b>${esc(x.c)} ${x.k==='buy'?'매수':KIND[x.k]||''}</b><small>${hm(x.at)}</small></span><b>${fp(x.c,x.px)}</b></div>`).join(''):''))}
 
 /* 내 매매를 차트에 표시. 매도 가격 선은 보유 중일 때만 */
 function drawMine(){const mark=(t,p,s,up)=>{const x=X(t2i(t)),y=Y(p);if(x<-30||x>plotW+30)return;g.textAlign='center';g.strokeStyle='#12110f';g.lineWidth=4;g.fillStyle='#5fd0e6';const z=Math.max(M.top+8,Math.min(M.bot-8,y+(up?-14:16)));g.strokeText(s,x,z);g.fillText(s,x,z);g.beginPath();g.arc(x,y,3,0,7);g.fill();g.textAlign='left'};
@@ -592,8 +617,9 @@ function nav(){$('nav').innerHTML=TABS.map(([k,n])=>`<button data-k="${k}" class
 $('nav').onclick=e=>{const k=e.target.dataset.k;if(!k)return;const a=$('aside');if(innerWidth<=860)a.classList.toggle('shut',!a.classList.contains('shut')&&k===tab);tab=k;nav();panel()};
 const chk=(k,n,e)=>`<label class="row"><span>${n}${e?`<em>${e}</em>`:''}</span><input type="checkbox" data-i="${k}" ${S.ind[k]?'checked':''}></label>`;
 const nu=(k,n,v,s=1)=>`<label class="row">${n}<input type="number" inputmode="decimal" step="${s}" data-n="${k}" value="${v??''}"></label>`;
+const wlH=()=>S.watch.map(s=>`<div class="row w ${s===S.sym?'cur':''}"><button class="go" data-s="${s}"><span><b>${lb(s)}</b><small>${nm(s)}</small></span><span data-q="${s}"></span></button><button data-r="${s}" aria-label="${lb(s)} 삭제">✕</button></div>`).join('')+'<p>국내·미국주식은 한국투자증권 시세(원, 달러), 코인은 바이낸스 현물 가격(USDT)입니다. "주식 선물"은 주가를 따라가는 바이낸스 선물 가격이라 실제 주가와 다를 수 있어요.</p>';
 function panel(soft){const p=$('#panel');if(soft&&tab==='w')return fillQ();if(soft)return;
-  if(tab==='w'){p.innerHTML='<input type="text" id="ad" placeholder="코인·주식 검색 (예: 리플, 테슬라)" aria-label="종목 검색" style="width:100%" autocomplete="off"><p id="am" role="status"></p><div id="fr"></div><div id="wl">'+S.watch.map(s=>`<div class="row w ${s===S.sym?'cur':''}"><button class="go" data-s="${s}"><span><b>${lb(s)}</b><small>${nm(s)}</small></span><span data-q="${s}"></span></button><button data-r="${s}" aria-label="${lb(s)} 삭제">✕</button></div>`).join('')+'<p>국내·미국주식은 한국투자증권 시세(원, 달러), 코인은 바이낸스 현물 가격(USDT)입니다. "주식 선물"은 주가를 따라가는 바이낸스 선물 가격이라 실제 주가와 다를 수 있어요.</p></div>';fillQ()}
+  if(tab==='w'){p.innerHTML='<input type="text" id="ad" placeholder="코인·주식 검색 (예: 리플, 테슬라)" aria-label="종목 검색" style="width:100%" autocomplete="off"><p id="am" role="status"></p><div id="fr"></div><div id="wl">'+wlH()+'</div>';fillQ()}
   if(tab==='s'){const R=S.rule;p.innerHTML='<h2>매수·매도 신호</h2><div id="sg"></div><label class="row"><span>차트에 신호 표시</span><input type="checkbox" id="s2" '+(S.sg?'checked':'')+'></label><h2>기준값 한 번에 넣기</h2><div class="row"><input type="text" id="rv" placeholder="여기에 붙여넣기" aria-label="기준값 붙여넣기" autocomplete="off" autocapitalize="none" spellcheck="false" style="flex:1;min-width:0"><button class="btn" id="rc">복사</button></div><p id="rm" role="status">다른 기기로 옮길 때는 복사한 글자를 그 기기의 이 칸에 붙여넣으세요.</p><div id="rd"></div><h2>매수 기준</h2>'
     +nu('rule.n','박스 기간 (일)',R.n)+nu('rule.w','박스 폭 (% 미만)',R.w,.1)+nu('rule.m','비트코인 이평 기간 (일)',R.m)+nu('rule.m2','비트코인 장기 이평 기간 (일)',R.m2)+nu('rule.rs','비트코인과 수익률 비교 기간 (일)',R.rs)+nu('rule.v','거래량 (20일 평균의 배수 초과)',R.v,.1)+nu('rule.a','ATR 14 (가격의 % 미만)',R.a,.1)
     +'<h2>매도 기준</h2>'+nu('rule.tp','절반 익절 (%)',R.tp,.1)+nu('rule.tp2','나머지 익절 (%)',R.tp2,.1)+nu('rule.sl','손절 (%)',R.sl,.1)+nu('rule.d','최대 보유 (일)',R.d)+(SV?'<p>값은 내 서버에 저장되고, 같은 서버에 연결한 기기끼리 자동으로 맞춰집니다.</p>':'<p>값은 이 기기에만 저장됩니다. "알림" 탭에서 서버를 연결하면 다른 기기와 자동으로 맞춰집니다.</p>')
@@ -601,14 +627,14 @@ function panel(soft){const p=$('#panel');if(soft&&tab==='w')return fillQ();if(so
     +'<h2>표시</h2>'+chk('kr','상승 빨강, 하락 파랑');fillB();fillG();fillR()}
   if(tab==='t'){sellId='';tMsg='';const c=tick[S.sym]?.c;p.innerHTML=`<h2>산 것 적기</h2><form id="tf"><label class="row">종목<select id="ts" style="max-width:190px">${syms().map(x=>`<option value="${x}">${lb(x)}</option>`).join('')}</select></label><label class="row"><span>산 가격 (<span id="tc">${cur(S.sym)}</span>)</span><input type="number" inputmode="decimal" step="any" id="tp" style="width:150px" value="${c||''}"></label><label class="row">수량<input type="number" inputmode="decimal" step="any" id="tq" style="width:150px"></label><label class="row">산 날짜<input type="date" id="td" max="${today()}" value="${today()}"></label><p id="tv"></p><button class="on" style="width:100%">매수 기록</button></form><p id="te" role="status">${SV?'매도 가격에 닿으면 1~2분 안에 폰 알림이 오고, 확인을 누를 때까지 다시 울립니다.':'지금은 앱을 켜 둔 동안에만 알려요. "알림" 탭에서 서버를 연결하면 앱을 닫아도 폰으로 옵니다.'} 가격은 적은 뒤부터 확인하고, 매도 기준은 적을 때의 "전략" 탭 값을 씁니다.</p><div id="tl"></div>`;preT();fillT(true)}
   if(tab==='a'){const c=tick[S.sym]?.c;p.innerHTML=`<form id="af"><label class="row">종목<select id="as">${syms().map(x=>`<option value="${x}">${lb(x)}</option>`).join('')}</select></label><label class="row"><span>가격 (<span id="cu">${cur(S.sym)}</span>)</span><input type="number" inputmode="decimal" step="any" id="ap" style="width:150px" value="${c||''}"></label><div class="row">${[-5,-3,3,5].map(x=>`<button type="button" class="btn" style="flex:1;padding:0" data-pc="${x}">${x>0?'+':''}${x}%</button>`).join('')}</div><button class="on" style="width:100%;margin-top:6px">알림 추가</button></form><p id="ae" role="status"></p><p id="hint"></p><h2>내 알림</h2><div id="al"></div><h2>전략 신호 알림</h2><div id="sga"></div><div id="srv"><h2>화면이 꺼져도 알림 받기</h2>${SV?'<p id="svs"></p><div class="row"><button class="btn" id="sx">화면 끄고 시험</button><button class="btn" id="su">연결 해제</button></div><p id="sm" role="status">가격에 닿으면 1~2분 안에 폰 알림이 오고, 확인을 누를 때까지 다시 울립니다.</p>':canPush()?'<form id="sf"><input type="text" id="sa" inputmode="url" autocapitalize="none" autocomplete="off" placeholder="서버 주소 (…workers.dev)" aria-label="서버 주소"><input type="password" id="sp" autocomplete="current-password" placeholder="비밀번호 (8자 이상)" aria-label="비밀번호" style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px"><button class="on" style="width:100%;margin-top:4px">연결하고 알림 켜기</button></form><p id="sm" role="status">처음 연결할 때 넣은 비밀번호가 이 서버의 비밀번호가 됩니다.</p>':'<p>크롬에서 웹 주소로 열면 쓸 수 있어요.</p>'}</div><h2>화면이 열려 있을 때</h2>${navigator.wakeLock?`<label class="row">화면 꺼짐 막기<input type="checkbox" id="aw" ${S.awake?'checked':''}></label>`:''}<div class="row"><button class="btn" id="at">소리 시험</button>${!SV&&'Notification'in window&&Notification.permission==='default'&&matchMedia('(pointer:fine)').matches?'<button class="btn" id="an">PC 알림창 허용</button>':''}</div>${SV?'':'<p>서버를 연결하기 전에는 이 화면이 열려 있을 때만 울립니다.</p>'}`;$('#as').value=S.sym;fillA()}
-  if(tab==='b')p.innerHTML=`<h2>저장 상태</h2><p>${canSave?'그린 선과 설정은 이 브라우저에 자동 저장됩니다. 방문 기록을 지우면 함께 사라질 수 있어요.':'이 환경에서는 자동 저장이 되지 않습니다. 닫기 전에 아래 내용을 복사해 두세요.'}</p><h2>내보내기·가져오기</h2><textarea id="tx" spellcheck="false" aria-label="백업 내용"></textarea><div class="row"><button class="btn" id="ex">내보내기</button><button class="btn" id="im">가져오기</button></div><p id="bm">내보내기를 누르면 백업 글자가 나옵니다. 다른 기기에서 붙여넣고 가져오기를 누르세요.</p><h2>앱 버전</h2><div class="row"><span style="flex:1">${VER}</span><button class="btn" id="uv">새 버전 확인</button></div><p id="um" role="status"></p>`}
+  if(tab==='b')p.innerHTML=`<h2>저장 상태</h2><p>${canSave?(SV?'그린 선과 설정은 이 브라우저와 내 서버에 저장되고, 같은 서버에 연결한 기기끼리 맞춰집니다.':'그린 선과 설정은 이 브라우저에 자동 저장됩니다. 방문 기록을 지우면 함께 사라질 수 있어요.'):'이 환경에서는 자동 저장이 되지 않습니다. 닫기 전에 아래 내용을 복사해 두세요.'}</p><h2>내보내기·가져오기</h2><textarea id="tx" spellcheck="false" aria-label="백업 내용"></textarea><div class="row"><button class="btn" id="ex">내보내기</button><button class="btn" id="im">가져오기</button></div><p id="bm">내보내기를 누르면 백업 글자가 나옵니다. 다른 기기에서 붙여넣고 가져오기를 누르세요.</p><h2>앱 버전</h2><div class="row"><span style="flex:1">${VER}</span><button class="btn" id="uv">새 버전 확인</button></div><p id="um" role="status"></p>`}
 function fillQ(){for(const el of document.querySelectorAll('[data-q]')){const q=tick[el.dataset.q];if(!q)continue;const r=(q.c/q.o-1)*100;el.textContent=fp(el.dataset.q,q.c);const s=document.createElement('small');s.textContent=isNaN(r)?'':pct(r);s.className=cls(r);el.append(s)}}
 const connectFor=s=>isK(s)?poll([s]):api('ticker/24hr?symbol='+pair(s),isF(s)).then(x=>{tick[s]={c:+x.lastPrice,o:+x.openPrice}}).catch(()=>{});
 const pn=$('#panel');
 pn.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.add){const s=d.add;if(S.watch.includes(s))$('#am').textContent='이미 목록에 있어요.';else if(S.watch.length>=30)$('#am').textContent='종목은 30개까지 넣을 수 있어요.';else{S.watch.push(s);if(found[s])S.names[s]=found[s].slice(0,40);save();connect();quotes();panel();$('#am').textContent=(nick(s)||base(s))+' 추가됨';sigSync()}}
+  if(d.add){const s=d.add;if(S.watch.includes(s))$('#am').textContent='이미 목록에 있어요.';else if(S.watch.length>=50)$('#am').textContent='종목은 50개까지 넣을 수 있어요.';else{S.watch.push(s);if(found[s])S.names[s]=found[s].slice(0,40);save();connect();quotes();panel();$('#am').textContent=(nick(s)||base(s))+' 추가됨'}}
   if(d.s){if(d.s!==S.sym){S.sym=d.s;save();tools();panel();load()}if(innerWidth<=860)$('aside').classList.add('shut')}
-  if(d.r){if(S.watch.length<2)return $('#am').textContent='종목은 하나 이상 있어야 해요.';S.watch=S.watch.filter(x=>x!==d.r);if(S.sym===d.r){S.sym=S.watch[0];save();load()}else save();panel();sigSync()}
+  if(d.r){if(S.watch.length<2)return $('#am').textContent='종목은 하나 이상 있어야 해요.';S.watch=S.watch.filter(x=>x!==d.r);if(S.sym===d.r){S.sym=S.watch[0];save();load()}else save();panel()}
   if(d.pc){const c=tick[$('#as').value]?.c;if(c)$('#ap').value=+(c*(1+d.pc/100)).toFixed(dcs($('#as').value,c))}
   if(d.t){const a=S.alerts[d.t];if(a.on){if(SV)op({op:'off',id:a.id});else{a.on=false;a.at=0}}else{const c=tick[a.s]?.c;if(!c||c===a.p){$('#ae').textContent='현재가를 확인한 뒤 다시 눌러 주세요.';if(!c)connectFor(a.s);return}const z={...a,on:true,at:0,d:a.p>c?'up':'dn'};if(SV)op(put(z)).then(m=>{if(m&&$('#ae'))$('#ae').textContent=m;else connect()});else{Object.assign(a,z);connect()}}if(!SV){save();fillA();draw()}}
   if(d.z){if(SV)op({op:'del',id:S.alerts[d.z].id});else{S.alerts.splice(d.z,1);save();fillA();draw()}}
@@ -618,7 +644,6 @@ pn.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(d.xu){const x=S.pos.find(y=>y.id===d.xu),e=x?.sells[x.sells.length-1];if(e){b.disabled=true;tr({op:'pundo',id:x.id,eid:e.id},()=>{x.sells.pop();x.from=Date.now()}).then(m=>{tMsg=m;fillT()})}}
   if(b.id==='rg'&&SI?.rule){S.ruleV=SI.rule.at;S.ruleD=false;useRule(SI.rule.r);fillR()}
   if(b.id==='rp'){b.disabled=true;pushRule().then(fillR)}
-  if(b.id==='sgm'){b.disabled=true;sendSig(true)}
   if(b.id==='sx')op({op:'test'}).then(m=>{$('#sm').textContent=m||'지금 폰 화면을 끄세요. 15초 뒤 시험 알림이 옵니다.'});
   if(b.id==='su'){b.disabled=true;unlink()}
   if(b.id==='at')beep();
@@ -628,7 +653,7 @@ pn.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.id==='bv')seeBox();
   if(b.id==='ry'&&pasteRule($('#rv').value)){panel();$('#rm').textContent='기준값을 바꿨어요.'}
   if(b.id==='rc'){const t=ruleText(),m=$('#rm');if(!t)m.textContent='아직 넣은 기준값이 없어요.';else{$('#rv').value=t;$('#rv').select();(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>m.textContent='복사했습니다.',()=>m.textContent='위 글자를 길게 눌러 복사하세요.')}}
-  if(b.id==='im'){try{const o=JSON.parse($('#tx').value);if(!Array.isArray(o?.watch))throw 0;S=clean(o);S.ruleV=0;S.ruleD=false;save();tfs();load();panel();$('#bm').textContent='가져왔습니다.'+(SV?' 가격 알림과 매매 기록은 서버에 있는 것을 그대로 씁니다.':'');sync()}catch{$('#bm').textContent='백업 내용이 올바르지 않아요.'}}});
+  if(b.id==='im'){try{const o=JSON.parse($('#tx').value);if(!Array.isArray(o?.watch))throw 0;S=clean(o);KB=null;S.ruleV=0;S.ruleD=false;save();tfs();load();panel();$('#bm').textContent='가져왔습니다.'+(SV?' 가격 알림과 매매 기록은 서버에 있는 것을 그대로 씁니다.':'');sync()}catch{$('#bm').textContent='백업 내용이 올바르지 않아요.'}}});
 pn.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='tf'){const b=e.target.querySelector('button');b.disabled=true;addPos($('#ts').value,+$('#tp').value,+$('#tq').value,$('#td').value).then(m=>{b.disabled=false;const q=$('#te');if(q)q.textContent=m||'기록했어요. 이제 이 가격을 기준으로 매도 신호를 봅니다.';if(!m&&$('#tq'))$('#tq').value=''});return}
   if(e.target.id==='xf'){const b=e.target.querySelector('button.on');b.disabled=true;addSell(sellId,+$('#xp').value,+$('#xq').value).then(m=>{b.disabled=false;if(m){let q=$('#xf .bad');if(!q){q=document.createElement('p');q.className='bad';$('#xf')?.append(q)}q.textContent=m}else{sellId='';fillT(true)}});return}
   if(e.target.id==='af'){$('#ae').textContent='추가 중…';addAlert($('#as').value,+$('#ap').value).then(m=>{const q=$('#ae');if(q)q.textContent=m||'추가했어요.'});return}if(e.target.id==='sf'){const b=e.target.querySelector('button');b.disabled=true;$('#sm').textContent='연결 중…';link($('#sa').value,$('#sp').value).then(m=>{b.disabled=false;const q=$('#sm');if(m&&q)q.textContent=m})}});

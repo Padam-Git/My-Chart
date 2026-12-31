@@ -79,11 +79,21 @@ const moved = (x, g) => `매수가 ${money(x.p)}, 신호 가격 ${money(g.px)} (
 const okSell = e => e && okId(e.id) && pos(e.p) && pos(e.q) && pos(e.t);
 const RULE = { n: [5, 200], w: [1, 300], m: [5, 400], m2: [5, 400, 1], rs: [2, 200, 1], v: [.1, 20], a: [.1, 50], tp: [.1, 500], tp2: [.1, 900, 1], sl: [.1, 95], d: [1, 400] };
 const readRule = (r, keys = Object.keys(RULE)) => { const o = {}; for (const k of keys) { const [a, b, opt] = RULE[k], v = r?.[k] ?? null; if (v === null ? !opt : !num(v) || v < a || v > b) return null; o[k] = v } return o };
+/* 기기들이 함께 쓰는 자료. 'w:종목' 관심 목록, 'd:종목 번호' 차트에 그린 선, 's:이름' 표시 설정 */
+const MAXW = 120, MAXKV = 3000;
+const okKV = (k, v) => {
+  if (typeof k !== 'string' || !v && v !== false) return null;
+  if (/^s:(kr|sg|mag|st1)$/.test(k)) return typeof v === 'boolean' ? { v } : null;
+  if (k.startsWith('w:')) return okSym(k.slice(2)) ? { v: { n: String(v.n || '').slice(0, 40) } } : null;
+  const [s, id, z] = k.slice(2).split(' '), P = p => p && num(p.t) && num(p.p);
+  return k.startsWith('d:') && z === undefined && okSym(s) && okId(id) && ['line', 'h', 'v', 'box'].includes(v.k) && P(v.a) && P(v.b) && [0, 1, 2, 3].includes(v.c) ? { v: { k: v.k, a: { t: v.a.t, p: v.a.p }, b: { t: v.b.t, p: v.b.p }, c: v.c } } : null;
+};
 export class Watch {
   constructor(state, env) {
     this.db = state.storage; this.env = env; this.stock = new Stock(state.storage, env);
     state.blockConcurrencyWhile(async () => {
       this.s = await this.db.get('s') || { auth: null, tok: [], subs: [], al: [], ak: '', next: 0, rep: 0, ok: {}, fail: {}, beat: 0, bad: 0, until: 0, err: '' };
+      this.kv = await this.db.get('kv') || { v: 0, d: {} };
       this.s.pos ||= []; this.s.sg ||= null; this.s.rule ||= this.s.sg?.r ? { r: this.s.sg.r, at: Date.now() } : null;
       if (!this.s.vapid) {
         const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
@@ -98,20 +108,21 @@ export class Watch {
     const s = this.s, now = Date.now();
     return { key: s.vapid.pub, beat: s.beat, subs: s.subs.length, err: s.err, bad: Object.keys(s.fail).filter(k => now - s.fail[k].at > 3 * MIN),
       al: s.al.map(a => ({ id: a.id, s: a.s, n: a.n, p: a.p, d: a.d, on: a.on, at: a.hit?.at || 0, px: a.hit?.px || 0, pend: !!a.hit && !a.ack, test: !!a.test })),
-      pos: s.pos, rule: s.rule, sg: s.sg && { on: s.sg.on, r: s.sg.r, w: s.sg.w.map(c => c.s), log: s.sg.log, wait: s.sg.w.filter(c => s.sg.day[c.s] !== Math.floor(now / DAY) * DAY).length } };
+      pos: s.pos, rule: s.rule, kv: this.kv.v, sg: s.sg && { on: s.sg.on, r: s.sg.r, w: s.sg.w.map(c => c.s), log: s.sg.log, wait: s.sg.w.filter(c => s.sg.day[c.s] !== Math.floor(now / DAY) * DAY).length } };
   }
   async fetch(q) {
     const path = new URL(q.url).pathname, J = (o, st = 200) => Response.json(o, { status: st }), s = this.s;
     if (path === '/cron') { await this.cron(); return J({}) }
     if (path === '/') return J({ app: 'my-chart-alert', v: 1, set: !!s.auth });
     let b = {};
-    if (q.method === 'POST') { const t = await q.text(); if (t.length > 8000) return J({ e: '내용이 너무 길어요.' }, 413); try { b = JSON.parse(t) || {} } catch { return J({ e: '잘못된 요청이에요.' }, 400) } }
+    if (q.method === 'POST') { const t = await q.text(); if (t.length > 90000) return J({ e: '내용이 너무 길어요.' }, 413); try { b = JSON.parse(t) || {} } catch { return J({ e: '잘못된 요청이에요.' }, 400) } }
     if (path === '/ack' && q.method === 'POST') { if (typeof b.k === 'string' && s.ak && same(b.k, s.ak)) { this.ackAll(); await this.save(); return J({ ok: 1 }) } return J({ ok: 0 }) }
     if (path === '/login' && q.method === 'POST') return this.login(b, J);
     const tk = (q.headers.get('authorization') || '').replace(/^Bearer /, ''), h = tk && await sha(tk);
     if (!h || !s.tok.some(t => same(t, h))) return J({ e: '다시 연결해 주세요.' }, 401);
     if (path === '/state') return J(this.view());
     if (path === '/stock' && q.method === 'POST') try { return J(await this.stock.run(b)) } catch (e) { return J({ e: e.message }, 502) }
+    if (path === '/op' && q.method === 'POST' && b.op === 'kv') { const e = await this.sync(b); return e ? J({ e }, 400) : J({ kv: this.kv.v, doc: this.kv.d }) }
     if (path === '/op' && q.method === 'POST') { const e = await this.op(b); if (e) return J({ e }, 400); await this.save(); return J(this.view()) }
     return J({ e: '없는 주소예요.' }, 404);
   }
@@ -126,6 +137,20 @@ export class Watch {
     if (!same(s.auth.h, h)) { await this.save(); return J({ e: '비밀번호가 맞지 않아요.' }, 403) }
     s.bad = 0; const t = rnd(32); s.tok.push(await sha(t)); s.tok = s.tok.slice(-10); await this.save();
     return J({ token: t });
+  }
+  coins() { return Object.entries(this.kv.d).filter(([k]) => /^w:[A-Z0-9]{1,20}$/.test(k)).slice(0, 60).map(([k, v]) => ({ s: k.slice(2), n: (v.n || k.slice(2)).slice(0, 30) })) }
+  aim(o, W) { o.w = W; for (const k of ['st', 'day', 'buy', 'tried']) for (const c in o[k]) if (!W.some(y => y.s === c)) delete o[k][c] }
+  /* 바뀐 것만 받아 반영하고 전체를 돌려줌. 하나라도 올바르지 않으면 아무것도 바꾸지 않음 */
+  async sync(b) {
+    const set = b.set || {}, del = b.del || [], s = this.s; if (typeof set !== 'object' || !Array.isArray(del)) return '맞출 내용이 올바르지 않아요.';
+    if (!Object.keys(set).length && !del.length) return;
+    const d = { ...this.kv.d }; if (!this.kv.v) for (const c of s.sg?.w || []) d['w:' + c.s] = { n: c.n };
+    for (const k of del) if (typeof k === 'string') delete d[k];
+    for (const k in set) { const x = okKV(k, set[k]); if (!x) return '맞출 내용이 올바르지 않아요.'; d[k] = x.v }
+    const K = Object.keys(d); if (K.filter(k => k.startsWith('w:')).length > MAXW) return '기기들의 종목을 합치면 120개가 넘어 맞추지 못했어요. 종목을 줄여 주세요.';
+    if (K.length > MAXKV) return '차트에 그린 선이 너무 많아 맞추지 못했어요.';
+    this.kv = { v: Math.max(Date.now(), this.kv.v + 1), d }; if (s.sg) this.aim(s.sg, this.coins());
+    await this.db.put('kv', this.kv); await this.save();
   }
   async op(b) {
     const s = this.s, now = Date.now();
@@ -169,12 +194,12 @@ export class Watch {
       const o = s.sg || { on: false, r: null, w: [], st: {}, day: {}, tried: {}, buy: {}, log: [] };
       if (b.on === false) o.on = false;
       else {
-        const r = readRule(b.r), W = b.w; if (!r) return '전략 탭의 기준값을 먼저 모두 넣어 주세요.';
-        if (!Array.isArray(W) || W.length > 30 || !W.every(c => c && /^[A-Z0-9]{1,20}$/.test(c.s))) return '관심 종목이 올바르지 않아요.';
+        const r = readRule(b.r), W = this.kv.v ? this.coins() : b.w; if (!r) return '전략 탭의 기준값을 먼저 모두 넣어 주세요.';
+        if (!Array.isArray(W) || W.length > 60 || !W.every(c => c && /^[A-Z0-9]{1,20}$/.test(c.s))) return '관심 종목이 올바르지 않아요.';
         if (!o.on || JSON.stringify(r) !== JSON.stringify(o.r)) { o.st = {}; o.day = {} }
         s.rule ||= { r, at: now };
-        o.on = true; o.r = r; o.w = W.map(c => ({ s: c.s, n: String(c.n || c.s).slice(0, 30) })); o.tried = {};
-        for (const k of ['st', 'day', 'buy']) for (const c in o[k]) if (!o.w.some(y => y.s === c)) delete o[k][c];
+        o.on = true; o.r = r; o.tried = {};
+        this.aim(o, W.map(c => ({ s: c.s, n: String(c.n || c.s).slice(0, 30) })));
       }
       s.sg = o;
     }

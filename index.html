@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#12110f">
-<meta name="app-version" content="2026.12.31-7">
+<meta name="app-version" content="2026.12.31-8">
 <title>나만의 차트</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -125,7 +125,7 @@ const KR={BTC:'비트코인',ETH:'이더리움',XRP:'리플',SOL:'솔라나',DOG
 const isF=s=>s.startsWith('F:'),isK=s=>/^[KNYA]:/.test(s),won=s=>s.startsWith('K:'),base=s=>s.replace(/^[A-Z]:/,''),nick=s=>KR[s]||S.names[s]||'',lb=s=>esc(won(s)&&nick(s)||base(s)),cur=s=>won(s)?'원':isK(s)?'달러':'USDT',pair=s=>base(s)+'USDT',esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),nm=s=>isK(s)?won(s)?base(s)+' · 국내주식':esc(nick(s))+' · 미국주식':esc(KR[s]?KR[s]+(isF(s)?' · 선물':''):isF(s)?'주식·원자재 선물':'코인');
 const COL=['#5fd0e6','#f3efe6','#43c78a','#c58cff'];
 const TOOLS=[['cur','이동','M5 3l6 16 2.500-6.500L20 10z'],['line','추세선','M4 19L20 5M4 19h.01M20 5h.01'],['h','수평선','M3 12h18'],['v','수직선','M12 3v18'],['box','박스','M4 6h16v12H4z'],['mag','자석','M6 4v8a6 6 0 0012 0V4M6 8h4M14 8h4M10 4v8a2 2 0 004 0V4M6 4h4M14 4h4'],['undo','되돌리기','M9 7L4 12l5 5M4 12h10a5 5 0 010 10'],['clr','전체삭제','M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13']];
-const DEF=()=>({sym:'BTC',tf:'1d',ver:4,watch:['BTC','ETH'],ind:{kr:true},rule:{n:null,w:null,m:null,m2:null,rs:null,v:null,a:null,tp:null,tp2:null,sl:null,d:null},sg:true,mag:true,st1:true,awake:false,alerts:[],pos:[],draws:{},names:{}});
+const DEF=()=>({sym:'BTC',tf:'1d',ver:4,watch:['BTC','ETH'],ind:{kr:true},rule:{n:null,w:null,m:null,m2:null,rs:null,v:null,a:null,tp:null,tp2:null,sl:null,d:null},ruleV:0,ruleD:false,sg:true,mag:true,st1:true,awake:false,alerts:[],pos:[],draws:{},names:{}});
 
 /* ---------- 저장 ---------- */
 const okSym=s=>typeof s==='string'&&/^((F:)?[A-Z0-9]{1,20}|K:[0-9A-Z]{6,7}|[NYA]:[A-Z0-9.\/]{1,12})$/.test(s);
@@ -143,6 +143,7 @@ function clean(o){const d=DEF();if(!o||typeof o!=='object')return d;
   if(Object.hasOwn(TF,o.tf))d.tf=o.tf;
   for(const k in d.ind)if(typeof o.ind?.[k]==='boolean')d.ind[k]=o.ind[k];
   for(const[k,a,b,z]of RULE){const x=num(o.rule?.[k],a,b,null);d.rule[k]=x===null?null:z?x:Math.round(x)}
+  d.ruleV=Number.isFinite(o.ruleV)?o.ruleV:0;d.ruleD=o.ruleD===true;
   for(const s in o.names||{})if(okSym(s)&&isK(s)&&typeof o.names[s]==='string')d.names[s]=o.names[s].slice(0,40);
   d.mag=o.mag!==false;d.st1=o.st1!==false;d.sg=o.sg!==false;d.awake=o.awake===true;
   if(Array.isArray(o.alerts))d.alerts=o.alerts.filter(a=>a&&okSym(a.s)&&Number.isFinite(a.p)&&a.p>0&&['up','dn'].includes(a.d)).slice(0,50).map(a=>({id:/^[\w-]{8,40}$/.test(a.id)?a.id:newId(),s:a.s,p:a.p,d:a.d,on:a.on===true,at:Number.isFinite(a.at)?a.at:0}));
@@ -253,8 +254,24 @@ async function srv(path,body,v=SV){const c=new AbortController(),id=setTimeout((
 function take(j){SI=j;svErr='';S.alerts=j.al.filter(a=>!a.test&&okSym(a.s)&&a.p>0).map(a=>({id:a.id,s:a.s,p:a.p,d:a.d==='dn'?'dn':'up',on:a.on===true,at:+a.at||0}));if(Array.isArray(j.pos))S.pos=j.pos.map(okPos).filter(Boolean);save();
   const L=[...j.al.filter(a=>a.pend),...S.pos.flatMap(x=>x.sig.filter(q=>!q.ack).map(q=>({x,q,id:x.id+q.k,at:q.at})))],k=L.map(a=>a.id+a.at).join();if(k&&k!==shown&&$('#ring').hidden){rung=[];for(const a of L)ring(a.x?sigSaid(a.x,a.q):a.test?'시험 알림이 도착했어요':said(a,+a.px))}else if(!k&&shown)hush();shown=k;
   if(S.alerts.some(a=>a.on&&!tick[a.s])||S.pos.some(x=>left(x)>0&&!tick[x.s])){quotes();connect()}fillA();fillT();draw();
+  if(syncRule(j.rule))return;
   if(j.sg===null&&!sgAuto&&ruleOk()){sgAuto=true;sendSig(true)}}
-let sgAuto=false;
+let sgAuto=false,rBusy=false;
+/* 기준값을 서버와 맞춤. ruleV: 마지막으로 맞춘 서버 값의 번호, ruleD: 이 기기에서 바꾸고 아직 못 보냄.
+   이 기기에 넣어 둔 값은 말없이 덮어쓰지 않는다. 한 번도 맞춘 적이 없는데 서로 다르면 전략 탭에서 고르게 함 */
+const sameR=(a,b)=>RULE.every(([k])=>(a?.[k]??null)===(b?.[k]??null));
+function useRule(r){S.rule={...DEF().rule,...r};S=clean(S);save();for(const el of document.querySelectorAll('[data-n^="rule."]'))if(el!==document.activeElement)el.value=S.rule[el.dataset.n.slice(5)]??'';if(B.length)calc();fillG();preT()}
+function syncRule(q){if(q===undefined)return false;
+  if(!q){if(ruleOk()&&!rBusy){pushRule();return true}return false}
+  if(sameR(q.r,S.rule)){if(S.ruleV!==q.at||S.ruleD){S.ruleV=q.at;S.ruleD=false;save()}}
+  else if(S.ruleD){if(ruleOk()&&!rBusy)pushRule()}
+  else if(S.ruleV){if(q.at!==S.ruleV){S.ruleV=q.at;useRule(q.r)}}
+  else if(!ruleOk()){const mine=Object.fromEntries(Object.entries(S.rule).filter(x=>x[1]!==null));useRule({...q.r,...mine});if(sameR(q.r,S.rule)){S.ruleV=q.at;save()}}
+  fillR();return false}
+async function pushRule(){rBusy=true;S.ruleD=true;save();const m=await op({op:'rule',r:S.rule});rBusy=false;return m}
+const ruleSet=()=>{S.ruleD=true;save();if(SV&&SI?.rule!==undefined&&ruleOk()&&!rBusy)pushRule()};
+function fillR(){const el=$('#rd');if(!el)return;const q=SV&&SI?.rule;el.innerHTML=!SV&&!ruleOk()?'<p class="bad">이 기기에는 기준값이 없어요. "알림" 탭에서 서버를 연결하면 다른 기기에서 쓰던 값을 가져옵니다.</p>':q&&!sameR(q.r,S.rule)&&!rBusy?'<p class="bad">다른 기기와 함께 쓰는 기준값과 이 기기의 값이 달라요.</p><div class="row"><button class="btn" id="rg" style="flex:1">함께 쓰는 값 가져오기</button>'+(ruleOk()?'<button class="btn" id="rp" style="flex:1">이 기기 값으로 통일</button>':'')+'</div>':''}
+
 async function op(b){if(!SV)return'';const n=++svSeq;try{const j=await srv('/op',b);if(n===svSeq)take(j);else sync();return''}catch(e){svErr=e.message;fillA();return e.message}}
 async function sync(){if(!SV)return;const n=svSeq;try{const j=await srv('/state');if(n===svSeq&&SV)take(j)}catch(e){svErr=e.message;fillA()}}
 async function subscribe(key){const g=await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;(await caches.open('srv')).put('url',new Response(SV.u));
@@ -375,11 +392,11 @@ $('#sn').onclick=e=>{const k=e.target.dataset.k;if(k==='go')seeSig();if(k==='on'
 /* 기준값을 한 줄로 복사하고 붙여넣기: 'n=.. w=..' */
 const ruleText=()=>RULE.filter(([k])=>S.rule[k]!==null).map(([k])=>k+'='+S.rule[k]).join(' ');
 const readRule=t=>{const o={};for(const[,k,v]of t.matchAll(/([a-z]\w*)\s*=\s*(\d+(?:\.\d+)?)/gi))if(RULE.some(([x])=>x===k.toLowerCase()))o[k.toLowerCase()]=+v;return RULE.every(([k])=>OPT.includes(k)||k in o)?o:null};
-function pasteRule(t){const o=readRule(t);if(!o)return false;S.rule=o;S.sg=true;S=clean(S);save();calc();sigSync();return true}
+function pasteRule(t){const o=readRule(t);if(!o)return false;S.rule=o;S.sg=true;S=clean(S);save();calc();ruleSet();return true}
 /* '#set=n=..,w=..' 링크로 열면 기준값을 채움. 이미 넣은 값과 다르면 바꾸지 않고 물어봄 */
 function hashRule(){if(!location.hash.startsWith('#set='))return;let t='';try{t=decodeURIComponent(location.hash.slice(5))}catch{}history.replaceState(null,'',location.pathname+location.search);const o=readRule(t);if(!o)return;
   if(RULE.some(([k])=>S.rule[k]!==null&&S.rule[k]!==(o[k]??null))){openAlert('s');$('#rv').value=t;$('#rm').textContent='이미 넣은 기준값과 달라요. ';const b=document.createElement('button');b.className='btn';b.id='ry';b.textContent='새 값으로 바꾸기';$('#rm').append(b);$('#rv').scrollIntoView({block:'center'});return}
-  S.rule={...S.rule,...o};S=clean(S);S.sg=true;save();jump=spot();if(B.length)calc();if(tab==='s')panel()}
+  S.rule={...S.rule,...o};S=clean(S);S.sg=true;ruleSet();jump=spot();if(B.length)calc();if(tab==='s')panel()}
 addEventListener('hashchange',hashRule);
 function drawSig(){const put=(t,s,c,up)=>{const i=t2i(t),x=X(i),b=B[Math.max(0,Math.min(B.length-1,Math.floor(i+1e-6)))];if(x<-20||x>plotW+20)return;g.textAlign='center';g.strokeStyle='#12110f';g.lineWidth=4;g.fillStyle=c;const z=Math.max(M.top+8,Math.min(M.bot-8,Y(up?b.h:b.l)+(up?-12:13)));g.strokeText(s,x,z);g.fillText(s,x,z);g.textAlign='left'};
   const mine=S.pos.some(x=>x.s===S.sym&&left(x)>0);
@@ -435,12 +452,12 @@ function fillT(force){const el=$('#tl');if(!el||sellId&&!force&&el.querySelector
 function fillP(){for(const el of document.querySelectorAll('[data-tq]')){const x=S.pos.find(y=>y.id===el.dataset.tq),c=x&&tick[x.s]?.c;if(!c)continue;const r=(c/x.p-1)*100;el.textContent=`${fp(x.s,c)} ${pct(r)}`;el.className=cls(r)}}
 /* 전략 신호 알림: 서버가 쓸 관심 코인과 기준값을 보냄 */
 const coins=()=>S.watch.filter(s=>!isF(s)&&!isK(s));let sgT=0;
-const sendSig=on=>op(on?{op:'sig',on:true,r:S.rule,w:coins().map(s=>({s,n:nick(s)||s}))}:{op:'sig',on:false});
-const sigSync=()=>{clearTimeout(sgT);sgT=setTimeout(()=>{if(SV&&SI?.sg?.on&&ruleOk()&&!sgSame())sendSig(true)},1500)};
-const sgSame=()=>SI.sg.w.join()===coins().join()&&RULE.every(([k])=>(SI.sg.r[k]??null)===S.rule[k]);
+const sendSig=on=>op(on?{op:'sig',on:true,r:SI?.rule?.r||S.rule,w:coins().map(s=>({s,n:nick(s)||s}))}:{op:'sig',on:false});
+const sigSync=()=>{clearTimeout(sgT);sgT=setTimeout(()=>{if(SV&&SI?.sg?.on&&!sgSame())sendSig(true)},1500)};
+const sgSame=()=>SI.sg.w.join()===coins().join();
 function fillSg(){const el=$('#sga');if(!el)return;if(!SV){el.innerHTML='<p>아래에서 서버를 연결하면 전략의 매수·매도 신호도 폰으로 받을 수 있어요.</p>';return}const q=SI?.sg;if(!SI||q===undefined){el.innerHTML='<p>확인 중…</p>';return}
   el.innerHTML=`<label class="row"><span>관심 코인의 매수·매도 신호 받기<em>매수는 매일 오전 9시 마감 뒤 몇 분 안에, 매도는 가격에 닿으면 1~2분 안에 옵니다. 주식과 선물은 빠집니다.</em></span><input type="checkbox" id="s3" ${q?.on?'checked':''}></label>`
-    +(!q?.on?(ruleOk()?'':'<p>"전략" 탭의 기준값을 먼저 모두 넣어 주세요.</p>'):`<p>지금 보는 코인: ${q.w.map(esc).join(', ')||'없음'}</p>`+(sgSame()||!ruleOk()?'':'<p>이 기기의 관심 코인이나 기준값이 알림에 쓰는 것과 달라요.</p><button class="btn" id="sgm" style="width:100%">이 기기의 값으로 바꾸기</button>')
+    +(!q?.on?(ruleOk()?'':'<p>"전략" 탭의 기준값을 먼저 모두 넣어 주세요.</p>'):`<p>지금 보는 코인: ${q.w.map(esc).join(', ')||'없음'}</p>`+(sgSame()?'':'<p>이 기기의 관심 코인이 알림에 쓰는 것과 달라요.</p><button class="btn" id="sgm" style="width:100%">이 기기의 관심 코인으로 바꾸기</button>')
       +(q.log.length?'<h2>최근 전략 신호</h2>'+q.log.slice(0,5).map(x=>`<div class="row w"><span style="flex:1"><b>${esc(x.c)} ${x.k==='buy'?'매수':KIND[x.k]||''}</b><small>${hm(x.at)}</small></span><b>${fp(x.c,x.px)}</b></div>`).join(''):''))}
 
 /* 내 매매를 차트에 표시. 매도 가격 선은 보유 중일 때만 */
@@ -577,11 +594,11 @@ const chk=(k,n,e)=>`<label class="row"><span>${n}${e?`<em>${e}</em>`:''}</span><
 const nu=(k,n,v,s=1)=>`<label class="row">${n}<input type="number" inputmode="decimal" step="${s}" data-n="${k}" value="${v??''}"></label>`;
 function panel(soft){const p=$('#panel');if(soft&&tab==='w')return fillQ();if(soft)return;
   if(tab==='w'){p.innerHTML='<input type="text" id="ad" placeholder="코인·주식 검색 (예: 리플, 테슬라)" aria-label="종목 검색" style="width:100%" autocomplete="off"><p id="am" role="status"></p><div id="fr"></div><div id="wl">'+S.watch.map(s=>`<div class="row w ${s===S.sym?'cur':''}"><button class="go" data-s="${s}"><span><b>${lb(s)}</b><small>${nm(s)}</small></span><span data-q="${s}"></span></button><button data-r="${s}" aria-label="${lb(s)} 삭제">✕</button></div>`).join('')+'<p>국내·미국주식은 한국투자증권 시세(원, 달러), 코인은 바이낸스 현물 가격(USDT)입니다. "주식 선물"은 주가를 따라가는 바이낸스 선물 가격이라 실제 주가와 다를 수 있어요.</p></div>';fillQ()}
-  if(tab==='s'){const R=S.rule;p.innerHTML='<h2>매수·매도 신호</h2><div id="sg"></div><label class="row"><span>차트에 신호 표시</span><input type="checkbox" id="s2" '+(S.sg?'checked':'')+'></label><h2>기준값 한 번에 넣기</h2><div class="row"><input type="text" id="rv" placeholder="여기에 붙여넣기" aria-label="기준값 붙여넣기" autocomplete="off" autocapitalize="none" spellcheck="false" style="flex:1;min-width:0"><button class="btn" id="rc">복사</button></div><p id="rm" role="status">다른 기기로 옮길 때는 복사한 글자를 그 기기의 이 칸에 붙여넣으세요.</p><h2>매수 기준</h2>'
+  if(tab==='s'){const R=S.rule;p.innerHTML='<h2>매수·매도 신호</h2><div id="sg"></div><label class="row"><span>차트에 신호 표시</span><input type="checkbox" id="s2" '+(S.sg?'checked':'')+'></label><h2>기준값 한 번에 넣기</h2><div class="row"><input type="text" id="rv" placeholder="여기에 붙여넣기" aria-label="기준값 붙여넣기" autocomplete="off" autocapitalize="none" spellcheck="false" style="flex:1;min-width:0"><button class="btn" id="rc">복사</button></div><p id="rm" role="status">다른 기기로 옮길 때는 복사한 글자를 그 기기의 이 칸에 붙여넣으세요.</p><div id="rd"></div><h2>매수 기준</h2>'
     +nu('rule.n','박스 기간 (일)',R.n)+nu('rule.w','박스 폭 (% 미만)',R.w,.1)+nu('rule.m','비트코인 이평 기간 (일)',R.m)+nu('rule.m2','비트코인 장기 이평 기간 (일)',R.m2)+nu('rule.rs','비트코인과 수익률 비교 기간 (일)',R.rs)+nu('rule.v','거래량 (20일 평균의 배수 초과)',R.v,.1)+nu('rule.a','ATR 14 (가격의 % 미만)',R.a,.1)
-    +'<h2>매도 기준</h2>'+nu('rule.tp','절반 익절 (%)',R.tp,.1)+nu('rule.tp2','나머지 익절 (%)',R.tp2,.1)+nu('rule.sl','손절 (%)',R.sl,.1)+nu('rule.d','최대 보유 (일)',R.d)+'<p>값은 이 기기에만 저장됩니다.</p>'
+    +'<h2>매도 기준</h2>'+nu('rule.tp','절반 익절 (%)',R.tp,.1)+nu('rule.tp2','나머지 익절 (%)',R.tp2,.1)+nu('rule.sl','손절 (%)',R.sl,.1)+nu('rule.d','최대 보유 (일)',R.d)+(SV?'<p>값은 내 서버에 저장되고, 같은 서버에 연결한 기기끼리 자동으로 맞춰집니다.</p>':'<p>값은 이 기기에만 저장됩니다. "알림" 탭에서 서버를 연결하면 다른 기기와 자동으로 맞춰집니다.</p>')
     +`<h2>1전략 · 박스권 (참고)</h2><label class="row"><span>박스권 감지<em>20일 이상 좁은 폭에서 위아래를 두 번 이상 오간 구간. 마감된 일봉의 종가 기준이고, 점선은 박스권으로 확인된 날</em></span><input type="checkbox" id="s1" ${S.st1?'checked':''}></label><div id="bx"></div><button class="btn" id="bv" style="width:100%;margin-top:10px" hidden>차트에서 최근 박스 보기</button>`
-    +'<h2>표시</h2>'+chk('kr','상승 빨강, 하락 파랑');fillB();fillG()}
+    +'<h2>표시</h2>'+chk('kr','상승 빨강, 하락 파랑');fillB();fillG();fillR()}
   if(tab==='t'){sellId='';tMsg='';const c=tick[S.sym]?.c;p.innerHTML=`<h2>산 것 적기</h2><form id="tf"><label class="row">종목<select id="ts" style="max-width:190px">${syms().map(x=>`<option value="${x}">${lb(x)}</option>`).join('')}</select></label><label class="row"><span>산 가격 (<span id="tc">${cur(S.sym)}</span>)</span><input type="number" inputmode="decimal" step="any" id="tp" style="width:150px" value="${c||''}"></label><label class="row">수량<input type="number" inputmode="decimal" step="any" id="tq" style="width:150px"></label><label class="row">산 날짜<input type="date" id="td" max="${today()}" value="${today()}"></label><p id="tv"></p><button class="on" style="width:100%">매수 기록</button></form><p id="te" role="status">${SV?'매도 가격에 닿으면 1~2분 안에 폰 알림이 오고, 확인을 누를 때까지 다시 울립니다.':'지금은 앱을 켜 둔 동안에만 알려요. "알림" 탭에서 서버를 연결하면 앱을 닫아도 폰으로 옵니다.'} 가격은 적은 뒤부터 확인하고, 매도 기준은 적을 때의 "전략" 탭 값을 씁니다.</p><div id="tl"></div>`;preT();fillT(true)}
   if(tab==='a'){const c=tick[S.sym]?.c;p.innerHTML=`<form id="af"><label class="row">종목<select id="as">${syms().map(x=>`<option value="${x}">${lb(x)}</option>`).join('')}</select></label><label class="row"><span>가격 (<span id="cu">${cur(S.sym)}</span>)</span><input type="number" inputmode="decimal" step="any" id="ap" style="width:150px" value="${c||''}"></label><div class="row">${[-5,-3,3,5].map(x=>`<button type="button" class="btn" style="flex:1;padding:0" data-pc="${x}">${x>0?'+':''}${x}%</button>`).join('')}</div><button class="on" style="width:100%;margin-top:6px">알림 추가</button></form><p id="ae" role="status"></p><p id="hint"></p><h2>내 알림</h2><div id="al"></div><h2>전략 신호 알림</h2><div id="sga"></div><div id="srv"><h2>화면이 꺼져도 알림 받기</h2>${SV?'<p id="svs"></p><div class="row"><button class="btn" id="sx">화면 끄고 시험</button><button class="btn" id="su">연결 해제</button></div><p id="sm" role="status">가격에 닿으면 1~2분 안에 폰 알림이 오고, 확인을 누를 때까지 다시 울립니다.</p>':canPush()?'<form id="sf"><input type="text" id="sa" inputmode="url" autocapitalize="none" autocomplete="off" placeholder="서버 주소 (…workers.dev)" aria-label="서버 주소"><input type="password" id="sp" autocomplete="current-password" placeholder="비밀번호 (8자 이상)" aria-label="비밀번호" style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px"><button class="on" style="width:100%;margin-top:4px">연결하고 알림 켜기</button></form><p id="sm" role="status">처음 연결할 때 넣은 비밀번호가 이 서버의 비밀번호가 됩니다.</p>':'<p>크롬에서 웹 주소로 열면 쓸 수 있어요.</p>'}</div><h2>화면이 열려 있을 때</h2>${navigator.wakeLock?`<label class="row">화면 꺼짐 막기<input type="checkbox" id="aw" ${S.awake?'checked':''}></label>`:''}<div class="row"><button class="btn" id="at">소리 시험</button>${!SV&&'Notification'in window&&Notification.permission==='default'&&matchMedia('(pointer:fine)').matches?'<button class="btn" id="an">PC 알림창 허용</button>':''}</div>${SV?'':'<p>서버를 연결하기 전에는 이 화면이 열려 있을 때만 울립니다.</p>'}`;$('#as').value=S.sym;fillA()}
   if(tab==='b')p.innerHTML=`<h2>저장 상태</h2><p>${canSave?'그린 선과 설정은 이 브라우저에 자동 저장됩니다. 방문 기록을 지우면 함께 사라질 수 있어요.':'이 환경에서는 자동 저장이 되지 않습니다. 닫기 전에 아래 내용을 복사해 두세요.'}</p><h2>내보내기·가져오기</h2><textarea id="tx" spellcheck="false" aria-label="백업 내용"></textarea><div class="row"><button class="btn" id="ex">내보내기</button><button class="btn" id="im">가져오기</button></div><p id="bm">내보내기를 누르면 백업 글자가 나옵니다. 다른 기기에서 붙여넣고 가져오기를 누르세요.</p><h2>앱 버전</h2><div class="row"><span style="flex:1">${VER}</span><button class="btn" id="uv">새 버전 확인</button></div><p id="um" role="status"></p>`}
@@ -599,6 +616,8 @@ pn.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(d.xc){sellId='';fillT(true)}
   if(d.xd){if(!d.sure){d.sure=1;b.textContent='정말 지우기';setTimeout(()=>{if(b.isConnected){delete d.sure;b.textContent=b.ariaLabel?'✕':'지우기'}},4000);return}tr({op:'pdel',id:d.xd},()=>{S.pos=S.pos.filter(x=>x.id!==d.xd)}).then(m=>{tMsg=m;fillT()})}
   if(d.xu){const x=S.pos.find(y=>y.id===d.xu),e=x?.sells[x.sells.length-1];if(e){b.disabled=true;tr({op:'pundo',id:x.id,eid:e.id},()=>{x.sells.pop();x.from=Date.now()}).then(m=>{tMsg=m;fillT()})}}
+  if(b.id==='rg'&&SI?.rule){S.ruleV=SI.rule.at;S.ruleD=false;useRule(SI.rule.r);fillR()}
+  if(b.id==='rp'){b.disabled=true;pushRule().then(fillR)}
   if(b.id==='sgm'){b.disabled=true;sendSig(true)}
   if(b.id==='sx')op({op:'test'}).then(m=>{$('#sm').textContent=m||'지금 폰 화면을 끄세요. 15초 뒤 시험 알림이 옵니다.'});
   if(b.id==='su'){b.disabled=true;unlink()}
@@ -609,13 +628,13 @@ pn.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.id==='bv')seeBox();
   if(b.id==='ry'&&pasteRule($('#rv').value)){panel();$('#rm').textContent='기준값을 바꿨어요.'}
   if(b.id==='rc'){const t=ruleText(),m=$('#rm');if(!t)m.textContent='아직 넣은 기준값이 없어요.';else{$('#rv').value=t;$('#rv').select();(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>m.textContent='복사했습니다.',()=>m.textContent='위 글자를 길게 눌러 복사하세요.')}}
-  if(b.id==='im'){try{const o=JSON.parse($('#tx').value);if(!Array.isArray(o?.watch))throw 0;S=clean(o);save();tfs();load();panel();$('#bm').textContent='가져왔습니다.'+(SV?' 가격 알림과 매매 기록은 서버에 있는 것을 그대로 씁니다.':'');sync()}catch{$('#bm').textContent='백업 내용이 올바르지 않아요.'}}});
+  if(b.id==='im'){try{const o=JSON.parse($('#tx').value);if(!Array.isArray(o?.watch))throw 0;S=clean(o);S.ruleV=0;S.ruleD=false;save();tfs();load();panel();$('#bm').textContent='가져왔습니다.'+(SV?' 가격 알림과 매매 기록은 서버에 있는 것을 그대로 씁니다.':'');sync()}catch{$('#bm').textContent='백업 내용이 올바르지 않아요.'}}});
 pn.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='tf'){const b=e.target.querySelector('button');b.disabled=true;addPos($('#ts').value,+$('#tp').value,+$('#tq').value,$('#td').value).then(m=>{b.disabled=false;const q=$('#te');if(q)q.textContent=m||'기록했어요. 이제 이 가격을 기준으로 매도 신호를 봅니다.';if(!m&&$('#tq'))$('#tq').value=''});return}
   if(e.target.id==='xf'){const b=e.target.querySelector('button.on');b.disabled=true;addSell(sellId,+$('#xp').value,+$('#xq').value).then(m=>{b.disabled=false;if(m){let q=$('#xf .bad');if(!q){q=document.createElement('p');q.className='bad';$('#xf')?.append(q)}q.textContent=m}else{sellId='';fillT(true)}});return}
   if(e.target.id==='af'){$('#ae').textContent='추가 중…';addAlert($('#as').value,+$('#ap').value).then(m=>{const q=$('#ae');if(q)q.textContent=m||'추가했어요.'});return}if(e.target.id==='sf'){const b=e.target.querySelector('button');b.disabled=true;$('#sm').textContent='연결 중…';link($('#sa').value,$('#sp').value).then(m=>{b.disabled=false;const q=$('#sm');if(m&&q)q.textContent=m})}});
 pn.addEventListener('input',e=>{if(e.target.id==='tp')preT();if(e.target.id==='rv'&&e.target.value.trim()){if(pasteRule(e.target.value)){panel();$('#rm').textContent='기준값을 모두 넣었어요.'}else $('#rm').textContent='기준값 글자가 다 들어오지 않았어요. 전체를 복사해 다시 붙여넣어 주세요.'}if(e.target.id==='ad'){$('#am').textContent='';find()}});
 pn.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(d.i){S.ind[d.i]=t.checked;css();save();calc()}
-  if(d.n){const[a,k]=d.n.split('.');if(t.value!=='')S[a][k]=+t.value;else if(a==='rule')S.rule[k]=null;S=clean(S);t.value=S[a][k]??'';save();calc();sigSync()}
+  if(d.n){const[a,k]=d.n.split('.');if(t.value!=='')S[a][k]=+t.value;else if(a==='rule')S.rule[k]=null;S=clean(S);t.value=S[a][k]??'';save();calc();if(a==='rule'){ruleSet();fillR()}}
   if(t.id==='ts'){$('#tc').textContent=cur(t.value);$('#tp').value=tick[t.value]?.c||'';preT()}
   if(t.id==='s3'){t.disabled=true;sendSig(t.checked).then(()=>fillSg())}
   if(t.id==='s2'){S.sg=t.checked;save();box1();draw()}

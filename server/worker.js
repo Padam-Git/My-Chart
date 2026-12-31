@@ -84,7 +84,7 @@ export class Watch {
     this.db = state.storage; this.env = env; this.stock = new Stock(state.storage, env);
     state.blockConcurrencyWhile(async () => {
       this.s = await this.db.get('s') || { auth: null, tok: [], subs: [], al: [], ak: '', next: 0, rep: 0, ok: {}, fail: {}, beat: 0, bad: 0, until: 0, err: '' };
-      this.s.pos ||= []; this.s.sg ||= null;
+      this.s.pos ||= []; this.s.sg ||= null; this.s.rule ||= this.s.sg?.r ? { r: this.s.sg.r, at: Date.now() } : null;
       if (!this.s.vapid) {
         const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
         this.s.vapid = { pub: b64(await crypto.subtle.exportKey('raw', k.publicKey)), priv: await crypto.subtle.exportKey('jwk', k.privateKey) };
@@ -98,7 +98,7 @@ export class Watch {
     const s = this.s, now = Date.now();
     return { key: s.vapid.pub, beat: s.beat, subs: s.subs.length, err: s.err, bad: Object.keys(s.fail).filter(k => now - s.fail[k].at > 3 * MIN),
       al: s.al.map(a => ({ id: a.id, s: a.s, n: a.n, p: a.p, d: a.d, on: a.on, at: a.hit?.at || 0, px: a.hit?.px || 0, pend: !!a.hit && !a.ack, test: !!a.test })),
-      pos: s.pos, sg: s.sg && { on: s.sg.on, r: s.sg.r, w: s.sg.w.map(c => c.s), log: s.sg.log, wait: s.sg.w.filter(c => s.sg.day[c.s] !== Math.floor(now / DAY) * DAY).length } };
+      pos: s.pos, rule: s.rule, sg: s.sg && { on: s.sg.on, r: s.sg.r, w: s.sg.w.map(c => c.s), log: s.sg.log, wait: s.sg.w.filter(c => s.sg.day[c.s] !== Math.floor(now / DAY) * DAY).length } };
   }
   async fetch(q) {
     const path = new URL(q.url).pathname, J = (o, st = 200) => Response.json(o, { status: st }), s = this.s;
@@ -147,7 +147,8 @@ export class Watch {
     else if (b.op === 'pput') {
       const x = b.x || {}, r = readRule(x.r, ['tp', 'tp2', 'sl', 'd']), sells = x.sells || [], sig = x.sig || [];
       if (!okId(x.id) || !okSym(x.s) || !pos(x.p) || !pos(x.q) || !pos(x.t) || x.t % DAY || x.t > now + DAY || !r || !Array.isArray(sells) || sells.length > 20 || !sells.every(okSell) || !Array.isArray(sig) || sig.length > 3 || !sig.every(g => g && Object.hasOwn(KIND, g.k) && pos(g.at) && pos(g.px))) return '매매 기록이 올바르지 않아요.';
-      if (s.pos.some(y => y.id === x.id)) return;
+      const y = s.pos.find(y => y.id === x.id);
+      if (y) { for (const e of sells) if (!y.sells.some(z => z.id === e.id) && y.sells.length < 20 && e.q <= left(y) * (1 + 1e-9)) y.sells.push({ id: e.id, p: e.p, q: e.q, t: e.t }); return }   // 다른 기기에서 적은 판 기록만 더함
       if (s.pos.length >= MAXPOS) return '매매 기록은 200개까지 저장돼요. 지난 기록을 지워 주세요.';
       if (new Set([...s.al.filter(a => a.on).map(a => a.s), ...s.pos.filter(live).map(y => y.s), x.s]).size > MAXSYM) return '알림을 켤 수 있는 종목은 20개까지예요.';
       s.pos.unshift({ id: x.id, s: x.s, n: String(x.n || x.s).slice(0, 30), p: x.p, q: x.q, t: x.t, r, from: now, ref: pos(b.ref) ? b.ref : 0, sells: sells.map(e => ({ id: e.id, p: e.p, q: e.q, t: e.t })), sig: sig.map(g => ({ k: g.k, at: g.at, px: g.px, ack: true })) });
@@ -159,6 +160,11 @@ export class Watch {
       x.sells.push({ id: e.id, p: e.p, q: e.q, t: e.t }); x.from = now; for (const g of x.sig) g.ack = true;
     } else if (b.op === 'pundo') { const x = s.pos.find(y => y.id === b.id); if (x?.sells.at(-1)?.id === b.eid) { x.sells.pop(); x.from = now } }
     else if (b.op === 'pdel') s.pos = s.pos.filter(x => x.id !== b.id);
+    else if (b.op === 'rule') {                                        // 기기들이 함께 쓰는 기준값
+      const r = readRule(b.r), o = s.sg; if (!r) return '기준값이 다 들어오지 않았어요.';
+      if (JSON.stringify(r) !== JSON.stringify(s.rule?.r)) s.rule = { r, at: Math.max(now, (s.rule?.at || 0) + 1) };
+      if (o && JSON.stringify(r) !== JSON.stringify(o.r)) { o.r = r; o.st = {}; o.day = {}; o.tried = {} }
+    }
     else if (b.op === 'sig') {
       const o = s.sg || { on: false, r: null, w: [], st: {}, day: {}, tried: {}, buy: {}, log: [] };
       if (b.on === false) o.on = false;
@@ -166,6 +172,7 @@ export class Watch {
         const r = readRule(b.r), W = b.w; if (!r) return '전략 탭의 기준값을 먼저 모두 넣어 주세요.';
         if (!Array.isArray(W) || W.length > 30 || !W.every(c => c && /^[A-Z0-9]{1,20}$/.test(c.s))) return '관심 종목이 올바르지 않아요.';
         if (!o.on || JSON.stringify(r) !== JSON.stringify(o.r)) { o.st = {}; o.day = {} }
+        s.rule ||= { r, at: now };
         o.on = true; o.r = r; o.w = W.map(c => ({ s: c.s, n: String(c.n || c.s).slice(0, 30) })); o.tried = {};
         for (const k of ['st', 'day', 'buy']) for (const c in o[k]) if (!o.w.some(y => y.s === c)) delete o[k][c];
       }

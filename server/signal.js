@@ -6,9 +6,16 @@ const wild=(a,n)=>{let s=0,e=NaN;return a.map((x,i)=>{if(!i)return NaN;if(i<=n){
 const TR=B=>B.map((b,i)=>i?Math.max(b.h-b.l,Math.abs(b.h-B[i-1].c),Math.abs(b.l-B[i-1].c)):0);
 const atr=(B,n)=>wild(TR(B),n);
 const split=R=>R.tp2!==null&&R.tp2>R.tp;
-function signals(L,n,T,R){const h=ext(L.map(b=>b.h),R.n,(p,x)=>p>x),l=ext(L.map(b=>b.l),R.n,(p,x)=>p<x),a=atr(L,14),v=sma(L.map(b=>b.v),20),tc=T.map(b=>b.c),up=n=>{const q=sma(tc,n);return new Map(T.map((b,i)=>[b.t,isNaN(q[i])?null:b.c>q[i]]))},ok=up(R.m),o2=R.m2===null?null:up(R.m2),ti=new Map(T.map((b,i)=>[b.t,i]));
+const rsi=(c,n)=>{const u=wild(c.map((x,i)=>i?Math.max(x-c[i-1],0):0),n),d=wild(c.map((x,i)=>i?Math.max(c[i-1]-x,0):0),n);return u.map((x,i)=>isNaN(x)?NaN:x+d[i]?100*x/(x+d[i]):50)};
+/* 주식 기준은 따로 둔다. SK가 모두 있어야 주식 신호를 낸다. 없으면 null */
+const SK=['kt','kn','kr','ka','km','kf','kp','kl','kd'],ruleFor=(R,s)=>!/^[KNYA]:/.test(s)?R:!R||SK.some(k=>(R[k]??null)===null)?null:{stk:1,...Object.fromEntries(SK.map(k=>[k,R[k]])),tp:R.kp,tp2:null,sl:R.kl,d:R.kd};
+/* 코인: 좁은 박스를 위로 돌파. 주식: 오르는 종목이 시장과 함께 잠시 눌렸을 때 */
+function rise(L,T,R){const h=ext(L.map(b=>b.h),R.n,(p,x)=>p>x),l=ext(L.map(b=>b.l),R.n,(p,x)=>p<x),a=atr(L,14),v=sma(L.map(b=>b.v),20),tc=T.map(b=>b.c),up=n=>{const q=sma(tc,n);return new Map(T.map((b,i)=>[b.t,isNaN(q[i])?null:b.c>q[i]]))},ok=up(R.m),o2=R.m2===null?null:up(R.m2),ti=new Map(T.map((b,i)=>[b.t,i]));
   const rel=i=>{const k=ti.get(L[i].t),d=R.rs;return i<d||!(k>=d)?NaN:(L[i].c/L[i-d].c-tc[k]/tc[k-d])*100};
-  const test=i=>{const b=L[i];return{box:(h[i]/l[i]-1)*100,top:h[i],vol:b.v/v[i],atr:a[i]/b.c*100,btc:ok.get(b.t)??null,b2:o2?.get(b.t)??null,rel:R.rs===null?NaN:rel(i)}},pass=q=>[q.box<R.w,q.c>q.top,q.btc===true,q.vol>R.v,q.atr<R.a,R.m2===null?null:q.b2===true,R.rs===null?null:q.rel<=0];/* null: 쓰지 않는 조건 */
+  return{test:i=>{const b=L[i];return{box:(h[i]/l[i]-1)*100,top:h[i],vol:b.v/v[i],atr:a[i]/b.c*100,btc:ok.get(b.t)??null,b2:o2?.get(b.t)??null,rel:R.rs===null?NaN:rel(i)}},pass:q=>[q.box<R.w,q.c>q.top,q.btc===true,q.vol>R.v,q.atr<R.a,R.m2===null?null:q.b2===true,R.rs===null?null:q.rel<=0]}}/* null: 쓰지 않는 조건 */
+function dip(L,T,R){const c=L.map(b=>b.c),s=sma(c,R.kt),q=rsi(c,R.kn),a=atr(L,14),tc=T.map(b=>b.c),m=sma(tc,R.km),f=sma(tc,R.kf),ix=new Map(T.map((b,i)=>[b.t,[isNaN(m[i])?null:b.c>m[i],isNaN(f[i])?null:b.c<f[i]]]));
+  return{test:i=>{const x=ix.get(L[i].t);return{ma:s[i],rsi:q[i],atr:a[i]/c[i]*100,up:x?.[0]??null,dn:x?.[1]??null}},pass:q=>[q.c>q.ma,q.rsi<R.kr,q.atr>=R.ka,q.up===true,q.dn===true]}}
+function signals(L,n,T,R){const{test,pass}=(R.stk?dip:rise)(L,T,R);
   const out=[];let now=null;
   for(let i=0;i<n;i++){const q={...test(i),c:L[i].c,t:L[i].t},p=pass(q);if(i===n-1)now={q,p};if(p.includes(false))continue;
     const x={s:L[i].t,t:0,p:0,end:0,out:0,r:0,why:''};out.push(x);const e=i+1;if(e>=L.length)break;x.t=L[e].t;x.p=L[e].o;x.tp=x.p*(1+R.tp/100);x.sl=x.p*(1-R.sl/100);
@@ -31,4 +38,4 @@ function walk(x,c,now){const out=[],z=c[c.length-1],add=(k,px)=>{const q={k,at:n
     else if(!v.half&&b.h>=v.tp){add(v.two?'tp':'all',Math.max(b.l,v.tp));x.from=b.t+1;if(v.two&&b.h>=v.tp2)add('tp2',Math.max(b.l,v.tp2));}
     else if(v.half&&b.h>=v.tp2)add('tp2',Math.max(b.l,v.tp2))}
   if(z&&!lvl(x).end&&now>=lvl(x).last)add('day',z.c);return out}
-export{signals,lvl,walk,shutAt};
+export{signals,lvl,walk,shutAt,ruleFor,SK};

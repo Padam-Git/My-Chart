@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#12110f">
-<meta name="app-version" content="2027.01.01-1">
+<meta name="app-version" content="2027.01.01-2">
 <title>나만의 차트</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -125,13 +125,13 @@ const KR={BTC:'비트코인',ETH:'이더리움',XRP:'리플',SOL:'솔라나',DOG
 const isF=s=>s.startsWith('F:'),isK=s=>/^[KNYA]:/.test(s),won=s=>s.startsWith('K:'),base=s=>s.replace(/^[A-Z]:/,''),nick=s=>KR[s]||S.names[s]||'',lb=s=>esc(won(s)&&nick(s)||base(s)),cur=s=>won(s)?'원':isK(s)?'달러':'USDT',pair=s=>base(s)+'USDT',esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),nm=s=>isK(s)?won(s)?base(s)+' · 국내주식':esc(nick(s))+' · 미국주식':esc(KR[s]?KR[s]+(isF(s)?' · 선물':''):isF(s)?'주식·원자재 선물':'코인');
 const COL=['#5fd0e6','#f3efe6','#43c78a','#c58cff'];
 const TOOLS=[['cur','이동','M5 3l6 16 2.500-6.500L20 10z'],['line','추세선','M4 19L20 5M4 19h.01M20 5h.01'],['h','수평선','M3 12h18'],['v','수직선','M12 3v18'],['box','박스','M4 6h16v12H4z'],['mag','자석','M6 4v8a6 6 0 0012 0V4M6 8h4M14 8h4M10 4v8a2 2 0 004 0V4M6 4h4M14 4h4'],['undo','되돌리기','M9 7L4 12l5 5M4 12h10a5 5 0 010 10'],['clr','전체삭제','M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13']];
-const DEF=()=>({sym:'BTC',tf:'1d',ver:4,watch:['BTC','ETH'],ind:{kr:true},rule:{n:null,w:null,m:null,m2:null,rs:null,v:null,a:null,tp:null,tp2:null,sl:null,d:null},ruleV:0,ruleD:false,sg:true,mag:true,st1:true,awake:false,alerts:[],pos:[],draws:{},names:{}});
+const DEF=()=>({sym:'BTC',tf:'1d',ver:4,watch:['BTC','ETH'],ind:{kr:true},rule:{n:null,w:null,m:null,m2:null,rs:null,v:null,a:null,tp:null,tp2:null,sl:null,d:null,kt:null,kn:null,kr:null,ka:null,km:null,kf:null,kp:null,kl:null,kd:null},ruleV:0,ruleD:false,sg:true,mag:true,st1:true,awake:false,alerts:[],pos:[],draws:{},names:{}});
 
 /* ---------- 저장 ---------- */
 const okSym=s=>typeof s==='string'&&/^((F:)?[A-Z0-9]{1,20}|K:[0-9A-Z]{6,7}|[NYA]:[A-Z0-9.\/]{1,12})$/.test(s);
 const newId=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
 /* 매수·매도 기준: 값은 공개 저장소에 두지 않고 앱에서 입력받아 이 기기에만 저장. [키, 최소, 최대, 소수 허용] */
-const RULE=[['n',5,200,0],['w',1,300,1],['m',5,400,0],['m2',5,400,0],['rs',2,200,0],['v',.1,20,1],['a',.1,50,1],['tp',.1,500,1],['tp2',.1,900,1],['sl',.1,95,1],['d',1,400,0]];
+const RULE=[['n',5,200,0],['w',1,300,1],['m',5,400,0],['m2',5,400,0],['rs',2,200,0],['v',.1,20,1],['a',.1,50,1],['tp',.1,500,1],['tp2',.1,900,1],['sl',.1,95,1],['d',1,400,0],['kt',5,400,0],['kn',2,50,0],['kr',1,99,1],['ka',.1,50,1],['km',5,400,0],['kf',2,200,0],['kp',.1,500,1],['kl',.1,95,1],['kd',1,400,0]];
 /* 번호 없이 저장된 옛 선은 내용으로 번호를 만들어, 두 기기에 같은 선이 있으면 하나로 합쳐지게 함 */
 const hashId=t=>{let a=0x811c9dc5,b=5381;for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b,33)+c|0}return'old-'+(a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0')};
 /* 내 매매 기록 한 건 */
@@ -375,8 +375,8 @@ function fillB(){const el=$('#bx');if(!el)return;const f=x=>fp(S.sym,x),now=BX?.
 /* 시장 기준: 코인은 비트코인, 국내주식은 KODEX 200, 미국주식은 SPY */
 const mkt=s=>won(s)?['K:069500','KODEX 200','이']:isK(s)?['A:SPY','SPY','가']:['BTC','비트코인','이'],BM={};
 let jump=false,SG=null,gKey='',BT={m:null,at:0,try:0,busy:false,err:false};const bench=()=>BT=BM[mkt(S.sym)[0]]||={m:null,at:0,try:0,busy:false,err:false};
-const OPT=['tp2','m2','rs'];/* 비워 두면 그 조건을 쓰지 않음 */
-const spot=()=>!isF(S.sym),split=R=>R.tp2!==null&&R.tp2>R.tp,ruleOk=()=>RULE.every(([k])=>OPT.includes(k)||S.rule[k]!==null),sigOn=()=>S.sg&&spot()&&ruleOk();
+const OPT=['tp2','m2','rs','kt','kn','kr','ka','km','kf','kp','kl','kd'];/* 비워 두면 그 조건을 쓰지 않음 */
+const spot=()=>!isF(S.sym),split=R=>R.tp2!==null&&R.tp2>R.tp,ruleOk=()=>RULE.every(([k])=>OPT.includes(k)||S.rule[k]!==null),hasR=()=>isK(S.sym)?!!ruleFor(S.rule,S.sym):ruleOk(),sigOn=()=>S.sg&&spot()&&hasR();
 /* 시장 기준의 일봉. need: 마감 값이 필요한 마지막 봉의 시작 시각 */
 async function btcBars(need){const q=bench(),s=mkt(S.sym)[0];if(q.busy||q.at>=shutAt(s,need)||Date.now()-q.try<3e4)return;q.busy=true;q.try=Date.now();
   const get=async end=>(isK(s)?await stkBars(s,'1d',end):await api('klines?symbol=BTCUSDT&interval=1d&limit=1000'+(end?'&endTime='+end:''))).map(bar);
@@ -384,9 +384,16 @@ async function btcBars(need){const q=bench(),s=mkt(S.sym)[0];if(q.busy||q.at>=sh
   q.busy=false;if(B.length)calc()}
 /* L의 앞 n개가 마감된 봉. 신호 다음 봉 시가에 사고, 같은 날 손절과 익절에 모두 닿으면 손절로 봄.
    나머지 익절(tp2)이 있으면 tp에서 절반을 팔고 손절을 매수가로 올림. 절반을 판 날 종가가 매수가 이하면 그날 나머지도 매수가에 판 것으로 봄 */
-function signals(L,n,T,R){const h=ext(L.map(b=>b.h),R.n,(p,x)=>p>x),l=ext(L.map(b=>b.l),R.n,(p,x)=>p<x),a=atr(L,14),v=sma(L.map(b=>b.v),20),tc=T.map(b=>b.c),up=n=>{const q=sma(tc,n);return new Map(T.map((b,i)=>[b.t,isNaN(q[i])?null:b.c>q[i]]))},ok=up(R.m),o2=R.m2===null?null:up(R.m2),ti=new Map(T.map((b,i)=>[b.t,i]));
+const rsi=(c,n)=>{const u=wild(c.map((x,i)=>i?Math.max(x-c[i-1],0):0),n),d=wild(c.map((x,i)=>i?Math.max(c[i-1]-x,0):0),n);return u.map((x,i)=>isNaN(x)?NaN:x+d[i]?100*x/(x+d[i]):50)};
+/* 주식 기준은 따로 둔다. SK가 모두 있어야 주식 신호를 낸다. 없으면 null */
+const SK=['kt','kn','kr','ka','km','kf','kp','kl','kd'],ruleFor=(R,s)=>!/^[KNYA]:/.test(s)?R:!R||SK.some(k=>(R[k]??null)===null)?null:{stk:1,...Object.fromEntries(SK.map(k=>[k,R[k]])),tp:R.kp,tp2:null,sl:R.kl,d:R.kd};
+/* 코인: 좁은 박스를 위로 돌파. 주식: 오르는 종목이 시장과 함께 잠시 눌렸을 때 */
+function rise(L,T,R){const h=ext(L.map(b=>b.h),R.n,(p,x)=>p>x),l=ext(L.map(b=>b.l),R.n,(p,x)=>p<x),a=atr(L,14),v=sma(L.map(b=>b.v),20),tc=T.map(b=>b.c),up=n=>{const q=sma(tc,n);return new Map(T.map((b,i)=>[b.t,isNaN(q[i])?null:b.c>q[i]]))},ok=up(R.m),o2=R.m2===null?null:up(R.m2),ti=new Map(T.map((b,i)=>[b.t,i]));
   const rel=i=>{const k=ti.get(L[i].t),d=R.rs;return i<d||!(k>=d)?NaN:(L[i].c/L[i-d].c-tc[k]/tc[k-d])*100};
-  const test=i=>{const b=L[i];return{box:(h[i]/l[i]-1)*100,top:h[i],vol:b.v/v[i],atr:a[i]/b.c*100,btc:ok.get(b.t)??null,b2:o2?.get(b.t)??null,rel:R.rs===null?NaN:rel(i)}},pass=q=>[q.box<R.w,q.c>q.top,q.btc===true,q.vol>R.v,q.atr<R.a,R.m2===null?null:q.b2===true,R.rs===null?null:q.rel<=0];/* null: 쓰지 않는 조건 */
+  return{test:i=>{const b=L[i];return{box:(h[i]/l[i]-1)*100,top:h[i],vol:b.v/v[i],atr:a[i]/b.c*100,btc:ok.get(b.t)??null,b2:o2?.get(b.t)??null,rel:R.rs===null?NaN:rel(i)}},pass:q=>[q.box<R.w,q.c>q.top,q.btc===true,q.vol>R.v,q.atr<R.a,R.m2===null?null:q.b2===true,R.rs===null?null:q.rel<=0]}}/* null: 쓰지 않는 조건 */
+function dip(L,T,R){const c=L.map(b=>b.c),s=sma(c,R.kt),q=rsi(c,R.kn),a=atr(L,14),tc=T.map(b=>b.c),m=sma(tc,R.km),f=sma(tc,R.kf),ix=new Map(T.map((b,i)=>[b.t,[isNaN(m[i])?null:b.c>m[i],isNaN(f[i])?null:b.c<f[i]]]));
+  return{test:i=>{const x=ix.get(L[i].t);return{ma:s[i],rsi:q[i],atr:a[i]/c[i]*100,up:x?.[0]??null,dn:x?.[1]??null}},pass:q=>[q.c>q.ma,q.rsi<R.kr,q.atr>=R.ka,q.up===true,q.dn===true]}}
+function signals(L,n,T,R){const{test,pass}=(R.stk?dip:rise)(L,T,R);
   const out=[];let now=null;
   for(let i=0;i<n;i++){const q={...test(i),c:L[i].c,t:L[i].t},p=pass(q);if(i===n-1)now={q,p};if(p.includes(false))continue;
     const x={s:L[i].t,t:0,p:0,end:0,out:0,r:0,why:''};out.push(x);const e=i+1;if(e>=L.length)break;x.t=L[e].t;x.p=L[e].o;x.tp=x.p*(1+R.tp/100);x.sl=x.p*(1-R.sl/100);
@@ -399,21 +406,21 @@ function signals(L,n,T,R){const h=ext(L.map(b=>b.h),R.n,(p,x)=>p>x),l=ext(L.map(
     if(!x.end){x.last=1;if(i<n-1){const q={...test(n-1),c:L[n-1].c,t:L[n-1].t};now={q,p:pass(q)}}break}i=j-1;if(i>=n-1&&!now){const q={...test(n-1),c:L[n-1].c,t:L[n-1].t};now={q,p:pass(q)}}}
   return{L:out,now,z:L[L.length-1].t}}
 function sig(n){bench();if(!sigOn()||n<1){SG=null;gKey='';fillG();return}const L=n<DB.b.length&&!DB.b[n].v?DB.b.slice(0,n):DB.b,need=L[n-1].t;btcBars(need);/* 개장 전이라 거래가 없는 봉은 뺌 */if(!BT.m){SG=null;gKey='';fillG();return}
-  const z=L[L.length-1],k=[S.sym,n,L.length,L[0].t,z.h,z.l,BT.at,JSON.stringify(S.rule)].join();if(k===gKey){if(!$('#sg')?.childElementCount)fillG();return}gKey=k;SG=signals(L,n,BT.m,S.rule);fillG()}
-function fillG(){const el=$('#sg');if(!el)return;const f=x=>fp(S.sym,x),row=(a,b)=>`<div class="row w"><span style="flex:1">${a}</span><b>${b}</b></div>`,R=S.rule;
+  const z=L[L.length-1],k=[S.sym,n,L.length,L[0].t,z.h,z.l,BT.at,JSON.stringify(S.rule)].join();if(k===gKey){if(!$('#sg')?.childElementCount)fillG();return}gKey=k;SG=signals(L,n,BT.m,ruleFor(S.rule,S.sym));fillG()}
+function fillG(){const el=$('#sg');if(!el)return;const f=x=>fp(S.sym,x),row=(a,b)=>`<div class="row w"><span style="flex:1">${a}</span><b>${b}</b></div>`,R=ruleFor(S.rule,S.sym);
   const K=isK(S.sym),[,bn,bj]=mkt(S.sym),span=K?'최근 약 950거래일':'최근 약 1,000일';bench();if(!spot()){el.innerHTML='<p>선물에는 신호를 내지 않아요. 주식은 "종목" 탭에서 실제 주식으로 추가하면 신호가 나옵니다.</p>';return}
-  if(!ruleOk()){el.innerHTML='<p>아래 매수·매도 기준 값을 모두 넣으면 신호가 나옵니다.</p>';return}
+  if(!hasR()){el.innerHTML=`<p>아래 ${K?'주식':'코인'} 매수·매도 기준 값을 모두 넣으면 신호가 나옵니다.</p>`;return}
   if(!S.sg){el.innerHTML='';return}
   if(!SG?.now){el.innerHTML=`<p>${DB.err||BT.err?'일봉 시세를 불러오지 못했어요. 잠시 후 다시 시도합니다.':'시세를 불러오는 중…'}</p>`;return}
   const{q,p}=SG.now,A=SG.L,x=A[A.length-1],hold=x&&!x.end&&x.t,wait=x&&!x.t,done=A.filter(a=>a.end),win=done.filter(a=>a.r>0).length,n1=v=>isNaN(v)?'–':v.toFixed(1),m=(o,t,v)=>row(`${o?'✅':'⬜'} ${t}`,v);
-  el.innerHTML=(K?`<p class="bad">코인으로 만든 기준이라 주식에서는 덜 맞아요. 2022년 이후 시험에서 수익으로 끝난 비율은 ${won(S.sym)?'국내주식 69%였고, 그 전 5년은 55%였어요.':'미국주식 51%로, 아무 날이나 산 것(59%)보다 낮았어요.'}</p>`:'')+(wait?'<p><b class="up">매수 신호가 나왔어요.</b> '+(K?'다음 거래일':'다음 날')+' 시가가 매수 가격이에요.</p>':hold?`<p><b class="up">${x.t===SG.z?'오늘 매수 신호가 나왔어요.':'보유 구간'}</b> ${day1(x.t)} 시가 매수 기준</p>`+row('매수',f(x.p))+(x.tp2?(x.half?row('절반 익절 완료',day1(x.half)):row('절반 익절',f(x.tp)))+row('나머지 익절',f(x.tp2))+(x.half?row('나머지 손절 (매수가)',f(x.p)):row('손절',f(x.sl))+'<p>절반을 익절하면 나머지 손절은 매수가로 올립니다.</p>'):row('익절',f(x.tp))+row('손절',f(x.sl)))+row('늦어도 파는 날',day1(x.t+R.d*DAY)):'<p>지금은 매수 신호가 없어요.</p>')
-    +(R.m2===null||R.rs===null?'<p>'+[R.m2===null&&'"비트코인 장기 이평 기간"',R.rs===null&&'"수익률 비교 기간"'].filter(Boolean).join('과 ')+' 값이 비어 있어 그 조건은 빼고 계산해요.</p>':'')
-    +(split(R)?'':`<p>${R.tp2===null?'"나머지 익절" 값을 넣으면 분할 매도로 계산합니다. 지금은 첫 익절에서 모두 파는 것으로 계산해요.':'"나머지 익절"은 "절반 익절"보다 커야 해요. 지금은 첫 익절에서 모두 파는 것으로 계산해요.'}</p>`)
-    +`<h2>조건 ${p.filter(Boolean).length}/${p.filter(x=>x!==null).length} · ${day1(q.t)} 마감</h2>`+m(p[0],'박스 폭',n1(q.box)+'%')+m(p[1],'박스 위로 돌파',isNaN(q.top)?'–':f(q.top))+m(p[2],`${bn}${bj} ${R.m}일 이평 위`,q.btc===null?'–':q.btc?'위':'아래')+(p[5]===null?'':m(p[5],`${bn}${bj} ${R.m2}일 이평 위`,q.b2===null?'–':q.b2?'위':'아래'))+(p[6]===null?'':m(p[6],`${R.rs}일 수익률이 ${bn} 이하`,isNaN(q.rel)?'–':(q.rel>0?'+':'')+q.rel.toFixed(1)+'%p'))+m(p[3],'거래량',(isNaN(q.vol)?'–':q.vol.toFixed(2))+'배')+m(p[4],'ATR',n1(q.atr)+'%')
+  el.innerHTML=(K?`<p class="bad">2022년 이후 시험에서 ${won(S.sym)?'국내주식은 80%가 수익으로 끝났지만 거래당 평균은 +0.3%':'미국주식은 78%가 수익으로 끝났지만 거래당 평균은 +0.2%'}였어요. 이익은 작고, 잃을 때는 평균 10% 안팎이었어요.</p>`:'')+(wait?'<p><b class="up">매수 신호가 나왔어요.</b> '+(K?'다음 거래일':'다음 날')+' 시가가 매수 가격이에요.</p>':hold?`<p><b class="up">${x.t===SG.z?'오늘 매수 신호가 나왔어요.':'보유 구간'}</b> ${day1(x.t)} 시가 매수 기준</p>`+row('매수',f(x.p))+(x.tp2?(x.half?row('절반 익절 완료',day1(x.half)):row('절반 익절',f(x.tp)))+row('나머지 익절',f(x.tp2))+(x.half?row('나머지 손절 (매수가)',f(x.p)):row('손절',f(x.sl))+'<p>절반을 익절하면 나머지 손절은 매수가로 올립니다.</p>'):row('익절',f(x.tp))+row('손절',f(x.sl)))+row('늦어도 파는 날',day1(x.t+R.d*DAY)):'<p>지금은 매수 신호가 없어요.</p>')
+    +(!K&&(R.m2===null||R.rs===null)?'<p>'+[R.m2===null&&'"비트코인 장기 이평 기간"',R.rs===null&&'"수익률 비교 기간"'].filter(Boolean).join('과 ')+' 값이 비어 있어 그 조건은 빼고 계산해요.</p>':'')
+    +(K||split(R)?'':`<p>${R.tp2===null?'"나머지 익절" 값을 넣으면 분할 매도로 계산합니다. 지금은 첫 익절에서 모두 파는 것으로 계산해요.':'"나머지 익절"은 "절반 익절"보다 커야 해요. 지금은 첫 익절에서 모두 파는 것으로 계산해요.'}</p>`)
+    +`<h2>조건 ${p.filter(Boolean).length}/${p.filter(x=>x!==null).length} · ${day1(q.t)} 마감</h2>`+(K?m(p[0],`${R.kt}일 이평 위`,isNaN(q.ma)?'–':f(q.ma))+m(p[1],`RSI ${R.kn} (${R.kr} 미만)`,n1(q.rsi))+m(p[2],`ATR (${R.ka}% 이상)`,n1(q.atr)+'%')+m(p[3],`${bn}${bj} ${R.km}일 이평 위`,q.up===null?'–':q.up?'위':'아래')+m(p[4],`${bn}${bj} ${R.kf}일 이평 아래`,q.dn===null?'–':q.dn?'아래':'위'):m(p[0],'박스 폭',n1(q.box)+'%')+m(p[1],'박스 위로 돌파',isNaN(q.top)?'–':f(q.top))+m(p[2],`${bn}${bj} ${R.m}일 이평 위`,q.btc===null?'–':q.btc?'위':'아래')+(p[5]===null?'':m(p[5],`${bn}${bj} ${R.m2}일 이평 위`,q.b2===null?'–':q.b2?'위':'아래'))+(p[6]===null?'':m(p[6],`${R.rs}일 수익률이 ${bn} 이하`,isNaN(q.rel)?'–':(q.rel>0?'+':'')+q.rel.toFixed(1)+'%p'))+m(p[3],'거래량',(isNaN(q.vol)?'–':q.vol.toFixed(2))+'배')+m(p[4],'ATR',n1(q.atr)+'%'))
     +(done.length?`<h2>지난 신호 · ${done.length}번 중 ${win}번 수익</h2>`+done.slice(-5).reverse().map(a=>row(`<b class="${cls(a.r)}">${a.why}</b><small>${day1(a.t)} ~ ${day1(a.end).slice(5)}</small>`,pct(a.r))).join('')+`<p>수수료 0.2%를 뺀 값이고${won(S.sym)?'(거래세는 빼지 않음)':''}, ${span} 안의 신호입니다.</p>`:`<p>${span} 안에 끝난 신호가 없어요.</p>`)}
 /* 차트에 신호가 안 보일 때 이유를 알려 주고, 누르면 해결되는 곳으로 이동 */
 const lastSig=()=>SG?.L.findLast(a=>a.t);
-function sigNote(){if(!spot())return['선물에는 신호가 나오지 않아요'];if(!S.sg)return['신호 표시가 꺼져 있어요 · 켜기 ▸','on'];if(!ruleOk())return['기준값을 넣으면 신호가 나와요 · 넣기 ▸','set'];
+function sigNote(){if(!spot())return['선물에는 신호가 나오지 않아요'];if(!S.sg)return['신호 표시가 꺼져 있어요 · 켜기 ▸','on'];if(!hasR())return[(isK(S.sym)?'주식 ':'')+'기준값을 넣으면 신호가 나와요 · 넣기 ▸','set'];
   if(!SG)return DB.err||BT.err?['신호 계산에 쓸 일봉을 받지 못했어요']:null;const a=lastSig();if(!a)return[`최근 약 ${isK(S.sym)?'950거래일':'1,000일'} 동안 신호가 없는 종목이에요`];
   const f=TF[S.tf][0];for(const q of SG.L)for(const t of[q.t,q.half,q.end])if(t&&t>B[M.i0].t-f&&t<B[M.i1].t+f)return null;
   return[`최근 신호 ${day1(a.t)} · 차트에서 보기 ▸`,'go']}
@@ -422,12 +429,13 @@ function seeSig(){const a=lastSig();if(!a)return;if(a.t<B[0].t){if(S.tf==='1d')r
 $('#sn').onclick=e=>{const k=e.target.dataset.k;if(k==='go')seeSig();if(k==='on'){S.sg=true;save();calc();if(tab==='s')panel()}if(k==='set'){openAlert('s');$('#rv')?.scrollIntoView({block:'center'})}};
 /* 기준값을 한 줄로 복사하고 붙여넣기: 'n=.. w=..' */
 const ruleText=()=>RULE.filter(([k])=>S.rule[k]!==null).map(([k])=>k+'='+S.rule[k]).join(' ');
-const readRule=t=>{const o={};for(const[,k,v]of t.matchAll(/([a-z]\w*)\s*=\s*(\d+(?:\.\d+)?)/gi))if(RULE.some(([x])=>x===k.toLowerCase()))o[k.toLowerCase()]=+v;return RULE.every(([k])=>OPT.includes(k)||k in o)?o:null};
-function pasteRule(t){const o=readRule(t);if(!o)return false;S.rule=o;S.sg=true;S=clean(S);save();calc();ruleSet();return true}
+const readRule=t=>{const o={};for(const[,k,v]of t.matchAll(/([a-z]\w*)\s*=\s*(\d+(?:\.\d+)?)/gi))if(RULE.some(([x])=>x===k.toLowerCase()))o[k.toLowerCase()]=+v;const C=RULE.map(x=>x[0]).filter(k=>!SK.includes(k)),c=C.some(k=>k in o),s=SK.some(k=>k in o);/* 코인이나 주식 한쪽만 넣어도 되고, 넣지 않은 쪽은 그대로 둠 */
+  return!c&&!s||c&&!C.every(k=>OPT.includes(k)||k in o)||s&&!SK.every(k=>k in o)?null:{...(c?Object.fromEntries(C.map(k=>[k,o[k]??null])):{}),...o}};
+function pasteRule(t){const o=readRule(t);if(!o)return false;S.rule={...S.rule,...o};S.sg=true;S=clean(S);save();calc();ruleSet();return true}
 /* '#set=n=..,w=..' 링크로 열면 기준값을 채움. 이미 넣은 값과 다르면 바꾸지 않고 물어봄 */
 function hashRule(){if(!location.hash.startsWith('#set='))return;let t='';try{t=decodeURIComponent(location.hash.slice(5))}catch{}history.replaceState(null,'',location.pathname+location.search);const o=readRule(t);if(!o)return;
-  if(RULE.some(([k])=>S.rule[k]!==null&&S.rule[k]!==(o[k]??null))){openAlert('s');$('#rv').value=t;$('#rm').textContent='이미 넣은 기준값과 달라요. ';const b=document.createElement('button');b.className='btn';b.id='ry';b.textContent='새 값으로 바꾸기';$('#rm').append(b);$('#rv').scrollIntoView({block:'center'});return}
-  S.rule={...S.rule,...o};S=clean(S);S.sg=true;ruleSet();jump=spot();if(B.length)calc();if(tab==='s')panel()}
+  if(Object.keys(o).some(k=>S.rule[k]!==null&&S.rule[k]!==o[k])){openAlert('s');$('#rv').value=t;$('#rm').textContent='이미 넣은 기준값과 달라요. ';const b=document.createElement('button');b.className='btn';b.id='ry';b.textContent='새 값으로 바꾸기';$('#rm').append(b);$('#rv').scrollIntoView({block:'center'});return}
+  S.rule={...S.rule,...o};S=clean(S);S.sg=true;ruleSet();if(B.length)calc();openAlert('s');$('#rm').textContent='기준값을 모두 넣었어요.'}
 addEventListener('hashchange',hashRule);
 function drawSig(){const put=(t,s,c,up)=>{const i=t2i(t),x=X(i),b=B[Math.max(0,Math.min(B.length-1,Math.floor(i+1e-6)))];if(x<-20||x>plotW+20)return;g.textAlign='center';g.strokeStyle='#12110f';g.lineWidth=4;g.fillStyle=c;const z=Math.max(M.top+8,Math.min(M.bot-8,Y(up?b.h:b.l)+(up?-12:13)));g.strokeText(s,x,z);g.fillText(s,x,z);g.textAlign='left'};
   const mine=S.pos.some(x=>x.s===S.sym&&left(x)>0);
@@ -463,12 +471,12 @@ let sellId='',tMsg='';
 const cost=x=>{const s=x.sells.reduce((a,e)=>a+e.p*e.q,0),q=x.sells.reduce((a,e)=>a+e.q,0);return{q,gain:s-q*x.p,r:q?(s/q/x.p-1)*100:0}};
 /* 서버가 있으면 서버 기록이 기준 */
 async function tr(b,f){if(SV)return op(b);f();save();fillT();draw();return''}
-async function addPos(s,p,q,d){const R=S.rule,t=Date.parse(d+'T00:00:00Z');if(!(p>0)||!(q>0))return'산 가격과 수량을 숫자로 입력해 주세요.';if(!Number.isFinite(t)||d>today())return'산 날짜를 확인해 주세요.';if(!ruleSell())return'"전략" 탭의 매도 기준을 먼저 넣어 주세요.';
+async function addPos(s,p,q,d){const R=ruleFor(S.rule,s),t=Date.parse(d+'T00:00:00Z');if(!(p>0)||!(q>0))return'산 가격과 수량을 숫자로 입력해 주세요.';if(!Number.isFinite(t)||d>today())return'산 날짜를 확인해 주세요.';if(!ruleSell(s))return'"전략" 탭의 '+(isK(s)?'주식 ':'')+'매도 기준을 먼저 넣어 주세요.';
   const x={id:newId(),s,p,q,t,from:Date.now(),r:{tp:R.tp,tp2:R.tp2,sl:R.sl,d:R.d},sells:[],sig:[]};if(!SV&&S.pos.length>=200)return'매매 기록은 200개까지 저장돼요. 지난 기록을 지워 주세요.';const m=await tr(pput(x),()=>S.pos.unshift(x));if(!m)connect();return m}
-const ruleSell=()=>['tp','sl','d'].every(k=>S.rule[k]!==null);
+const ruleSell=s=>{const R=ruleFor(S.rule,s);return!!R&&['tp','sl','d'].every(k=>R[k]!==null)};
 async function addSell(id,p,q){const x=S.pos.find(y=>y.id===id);if(!x)return'';if(!(p>0)||!(q>0))return'판 가격과 수량을 숫자로 입력해 주세요.';const l=left(x);if(q>l*(1+1e-9))return`남은 수량은 ${qn(l)}이에요.`;if(q>l*(1-1e-7))q=l;
   const e={id:newId(),p,q,t:Date.now()};return tr({op:'psell',id,e},()=>{x.sells.push(e);x.from=Date.now();for(const g of x.sig)g.ack=true})}
-function preT(){const el=$('#tv');if(!el)return;const p=+$('#tp').value,s=$('#ts').value,R=S.rule;if(!ruleSell()){el.textContent='"전략" 탭의 매도 기준을 먼저 넣으면 매도 가격을 계산해요.';return}
+function preT(){const el=$('#tv');if(!el)return;const p=+$('#tp').value,s=$('#ts').value,R=ruleFor(S.rule,s);if(!ruleSell(s)){el.textContent='"전략" 탭의 매도 기준을 먼저 넣으면 매도 가격을 계산해요.';return}
   const v=lvl({p,t:0,r:R,sig:[],sells:[]});el.textContent=p>0?`매도 신호: ${v.two?'절반 익절':'익절'} ${fp(s,v.tp)}${v.two?`, 나머지 익절 ${fp(s,v.tp2)}`:''}, 손절 ${fp(s,v.sl)}, 최대 ${R.d}일`:''}
 function fillT(force){const el=$('#tl');if(!el||sellId&&!force&&el.querySelector('form'))return;
   const row=(a,b)=>`<div class="row w"><span style="flex:1">${a}</span><b>${b}</b></div>`,O=S.pos.filter(x=>left(x)>0),C=S.pos.filter(x=>!left(x)),win=C.filter(x=>cost(x).gain>0).length;
@@ -488,7 +496,7 @@ const coins=()=>S.watch.filter(s=>!isF(s)&&!isK(s));
 const sendSig=on=>op(on?{op:'sig',on:true,stk:SI?.sg?.stk!==false,r:SI?.rule?.r||S.rule,w:coins().map(s=>({s,n:nick(s)||s}))}:{op:'sig',on:false});
 function fillSg(){const el=$('#sga');if(!el)return;if(!SV){el.innerHTML='<p>아래에서 서버를 연결하면 전략의 매수·매도 신호도 폰으로 받을 수 있어요.</p>';return}const q=SI?.sg;if(!SI||q===undefined){el.innerHTML='<p>확인 중…</p>';return}
   el.innerHTML=`<label class="row"><span>관심 종목의 매수·매도 신호 받기<em>매수 신호는 코인과 미국주식은 오전 9시, 국내주식은 오후 6시 10분이 지나면 차례로 옵니다. 매도는 가격에 닿으면 1~2분 안에 옵니다. 선물은 빠집니다.</em></span><input type="checkbox" id="s3" ${q?.on?'checked':''}></label>`
-    +(!q?.on?(ruleOk()?'':'<p>"전략" 탭의 기준값을 먼저 모두 넣어 주세요.</p>'):`<label class="row"><span>주식도 받기<em>미국주식의 매도 신호는 밤에 올 수 있어요</em></span><input type="checkbox" id="s4" ${q.stk!==false?'checked':''}></label><p>알림 대상: ${q.w.map(lb).join(', ')||'없음'}</p>`+(q.log.length?'<h2>최근 전략 신호</h2>'+q.log.slice(0,5).map(x=>`<div class="row w"><span style="flex:1"><b>${lb(x.c)} ${x.k==='buy'?'매수':KIND[x.k]||''}</b><small>${hm(x.at)}</small></span><b>${fp(x.c,x.px)}</b></div>`).join(''):''))}
+    +(!q?.on?(ruleOk()?'':'<p>"전략" 탭의 기준값을 먼저 모두 넣어 주세요.</p>'):`<label class="row"><span>주식도 받기<em>미국주식의 매도 신호는 밤에 올 수 있어요</em></span><input type="checkbox" id="s4" ${q.stk!==false?'checked':''}></label>${q.stk!==false&&q.w.some(isK)&&!ruleFor(SI.rule?.r||S.rule,q.w.find(isK))?'<p class="bad">"전략" 탭의 주식 기준값을 넣어야 주식 신호가 와요.</p>':''}<p>알림 대상: ${q.w.map(lb).join(', ')||'없음'}</p>`+(q.log.length?'<h2>최근 전략 신호</h2>'+q.log.slice(0,5).map(x=>`<div class="row w"><span style="flex:1"><b>${lb(x.c)} ${x.k==='buy'?'매수':KIND[x.k]||''}</b><small>${hm(x.at)}</small></span><b>${fp(x.c,x.px)}</b></div>`).join(''):''))}
 
 /* 내 매매를 차트에 표시. 매도 가격 선은 보유 중일 때만 */
 function drawMine(){const mark=(t,p,s,up)=>{const x=X(t2i(t)),y=Y(p);if(x<-30||x>plotW+30)return;g.textAlign='center';g.strokeStyle='#12110f';g.lineWidth=4;g.fillStyle='#5fd0e6';const z=Math.max(M.top+8,Math.min(M.bot-8,y+(up?-14:16)));g.strokeText(s,x,z);g.fillText(s,x,z);g.beginPath();g.arc(x,y,3,0,7);g.fill();g.textAlign='left'};
@@ -625,9 +633,10 @@ const nu=(k,n,v,s=1)=>`<label class="row">${n}<input type="number" inputmode="de
 const wlH=()=>S.watch.map(s=>`<div class="row w ${s===S.sym?'cur':''}"><button class="go" data-s="${s}"><span><b>${lb(s)}</b><small>${nm(s)}</small></span><span data-q="${s}"></span></button><button data-r="${s}" aria-label="${lb(s)} 삭제">✕</button></div>`).join('')+'<p>국내·미국주식은 한국투자증권 시세(원, 달러), 코인은 바이낸스 현물 가격(USDT)입니다. "주식 선물"은 주가를 따라가는 바이낸스 선물 가격이라 실제 주가와 다를 수 있어요.</p>';
 function panel(soft){const p=$('#panel');if(soft&&tab==='w')return fillQ();if(soft)return;
   if(tab==='w'){p.innerHTML='<input type="text" id="ad" placeholder="코인·주식 검색 (예: 리플, 테슬라)" aria-label="종목 검색" style="width:100%" autocomplete="off"><p id="am" role="status"></p><div id="fr"></div><div id="wl">'+wlH()+'</div>';fillQ()}
-  if(tab==='s'){const R=S.rule;p.innerHTML='<h2>매수·매도 신호</h2><div id="sg"></div><label class="row"><span>차트에 신호 표시</span><input type="checkbox" id="s2" '+(S.sg?'checked':'')+'></label><h2>기준값 한 번에 넣기</h2><div class="row"><input type="text" id="rv" placeholder="여기에 붙여넣기" aria-label="기준값 붙여넣기" autocomplete="off" autocapitalize="none" spellcheck="false" style="flex:1;min-width:0"><button class="btn" id="rc">복사</button></div><p id="rm" role="status">다른 기기로 옮길 때는 복사한 글자를 그 기기의 이 칸에 붙여넣으세요.</p><div id="rd"></div><h2>매수 기준</h2>'
+  if(tab==='s'){const R=S.rule;p.innerHTML='<h2>매수·매도 신호</h2><div id="sg"></div><label class="row"><span>차트에 신호 표시</span><input type="checkbox" id="s2" '+(S.sg?'checked':'')+'></label><h2>기준값 한 번에 넣기</h2><div class="row"><input type="text" id="rv" placeholder="여기에 붙여넣기" aria-label="기준값 붙여넣기" autocomplete="off" autocapitalize="none" spellcheck="false" style="flex:1;min-width:0"><button class="btn" id="rc">복사</button></div><p id="rm" role="status">다른 기기로 옮길 때는 복사한 글자를 그 기기의 이 칸에 붙여넣으세요.</p><div id="rd"></div><h2>코인 매수 기준</h2>'
     +nu('rule.n','박스 기간 (일)',R.n)+nu('rule.w','박스 폭 (% 미만)',R.w,.1)+nu('rule.m','비트코인 이평 기간 (일)',R.m)+nu('rule.m2','비트코인 장기 이평 기간 (일)',R.m2)+nu('rule.rs','비트코인과 수익률 비교 기간 (일)',R.rs)+nu('rule.v','거래량 (20일 평균의 배수 초과)',R.v,.1)+nu('rule.a','ATR 14 (가격의 % 미만)',R.a,.1)
-    +'<p>주식은 비트코인 대신 국내는 KODEX 200, 미국은 SPY로 계산합니다.</p><h2>매도 기준</h2>'+nu('rule.tp','절반 익절 (%)',R.tp,.1)+nu('rule.tp2','나머지 익절 (%)',R.tp2,.1)+nu('rule.sl','손절 (%)',R.sl,.1)+nu('rule.d','최대 보유 (일)',R.d)+(SV?'<p>값은 내 서버에 저장되고, 같은 서버에 연결한 기기끼리 자동으로 맞춰집니다.</p>':'<p>값은 이 기기에만 저장됩니다. "알림" 탭에서 서버를 연결하면 다른 기기와 자동으로 맞춰집니다.</p>')
+    +'<h2>코인 매도 기준</h2>'+nu('rule.tp','절반 익절 (%)',R.tp,.1)+nu('rule.tp2','나머지 익절 (%)',R.tp2,.1)+nu('rule.sl','손절 (%)',R.sl,.1)+nu('rule.d','최대 보유 (일)',R.d)
+    +'<h2>주식 매수 기준</h2>'+nu('rule.kt','종목이 이 이평보다 위 (일)',R.kt)+nu('rule.kn','RSI 기간 (일)',R.kn)+nu('rule.kr','RSI (미만)',R.kr,.1)+nu('rule.ka','ATR 14 (가격의 % 이상)',R.ka,.1)+nu('rule.km','지수가 이 이평보다 위 (일)',R.km)+nu('rule.kf','지수가 이 이평보다 아래 (일)',R.kf)+'<p>지수는 국내는 KODEX 200, 미국은 SPY입니다.</p><h2>주식 매도 기준</h2>'+nu('rule.kp','익절 (%)',R.kp,.1)+nu('rule.kl','손절 (%)',R.kl,.1)+nu('rule.kd','최대 보유 (일)',R.kd)+(SV?'<p>값은 내 서버에 저장되고, 같은 서버에 연결한 기기끼리 자동으로 맞춰집니다.</p>':'<p>값은 이 기기에만 저장됩니다. "알림" 탭에서 서버를 연결하면 다른 기기와 자동으로 맞춰집니다.</p>')
     +`<h2>1전략 · 박스권 (참고)</h2><label class="row"><span>박스권 감지<em>20일 이상 좁은 폭에서 위아래를 두 번 이상 오간 구간. 마감된 일봉의 종가 기준이고, 점선은 박스권으로 확인된 날</em></span><input type="checkbox" id="s1" ${S.st1?'checked':''}></label><div id="bx"></div><button class="btn" id="bv" style="width:100%;margin-top:10px" hidden>차트에서 최근 박스 보기</button>`
     +'<h2>표시</h2>'+chk('kr','상승 빨강, 하락 파랑');fillB();fillG();fillR()}
   if(tab==='t'){sellId='';tMsg='';const c=tick[S.sym]?.c;p.innerHTML=`<h2>산 것 적기</h2><form id="tf"><label class="row">종목<select id="ts" style="max-width:190px">${syms().map(x=>`<option value="${x}">${lb(x)}</option>`).join('')}</select></label><label class="row"><span>산 가격 (<span id="tc">${cur(S.sym)}</span>)</span><input type="number" inputmode="decimal" step="any" id="tp" style="width:150px" value="${c||''}"></label><label class="row">수량<input type="number" inputmode="decimal" step="any" id="tq" style="width:150px"></label><label class="row">산 날짜<input type="date" id="td" max="${today()}" value="${today()}"></label><p id="tv"></p><button class="on" style="width:100%">매수 기록</button></form><p id="te" role="status">${SV?'매도 가격에 닿으면 1~2분 안에 폰 알림이 오고, 확인을 누를 때까지 다시 울립니다.':'지금은 앱을 켜 둔 동안에만 알려요. "알림" 탭에서 서버를 연결하면 앱을 닫아도 폰으로 옵니다.'} 가격은 적은 뒤부터 확인하고, 매도 기준은 적을 때의 "전략" 탭 값을 씁니다.</p><div id="tl"></div>`;preT();fillT(true)}

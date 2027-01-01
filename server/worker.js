@@ -2,7 +2,7 @@
    1분마다 시세를 확인하고, 도달하면 폰·PC에 시스템 알림(Web Push)을 보냅니다.
    "확인"을 누를 때까지 다시 보냅니다. 비밀번호와 키는 모두 서버 저장소에만 있습니다. */
 import { Stock, isStock, isOpen } from './stock.js';
-import { signals, lvl, walk } from './signal.js';
+import { signals, lvl, walk, shutAt } from './signal.js';
 const SITE = 'https://padam-git.github.io';
 const MIN = 60000, MAX = 50, MAXSYM = 20, MAXSUB = 6, DAY = 864e5, MAXPOS = 200;
 const enc = new TextEncoder();
@@ -94,7 +94,7 @@ export class Watch {
     state.blockConcurrencyWhile(async () => {
       this.s = await this.db.get('s') || { auth: null, tok: [], subs: [], al: [], ak: '', next: 0, rep: 0, ok: {}, fail: {}, beat: 0, bad: 0, until: 0, err: '' };
       this.kv = await this.db.get('kv') || { v: 0, d: {} };
-      this.s.pos ||= []; this.s.sg ||= null; this.s.rule ||= this.s.sg?.r ? { r: this.s.sg.r, at: Date.now() } : null;
+      this.s.pos ||= []; this.s.sg ||= null; if (this.s.sg) { this.s.sg.wait ||= {}; if (this.kv.v) this.aim(this.s.sg, this.coins()) } this.s.rule ||= this.s.sg?.r ? { r: this.s.sg.r, at: Date.now() } : null;
       if (!this.s.vapid) {
         const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
         this.s.vapid = { pub: b64(await crypto.subtle.exportKey('raw', k.publicKey)), priv: await crypto.subtle.exportKey('jwk', k.privateKey) };
@@ -108,7 +108,7 @@ export class Watch {
     const s = this.s, now = Date.now();
     return { key: s.vapid.pub, beat: s.beat, subs: s.subs.length, err: s.err, bad: Object.keys(s.fail).filter(k => now - s.fail[k].at > 3 * MIN),
       al: s.al.map(a => ({ id: a.id, s: a.s, n: a.n, p: a.p, d: a.d, on: a.on, at: a.hit?.at || 0, px: a.hit?.px || 0, pend: !!a.hit && !a.ack, test: !!a.test })),
-      pos: s.pos, rule: s.rule, kv: this.kv.v, sg: s.sg && { on: s.sg.on, r: s.sg.r, w: s.sg.w.map(c => c.s), log: s.sg.log, wait: s.sg.w.filter(c => s.sg.day[c.s] !== Math.floor(now / DAY) * DAY).length } };
+      pos: s.pos, rule: s.rule, kv: this.kv.v, sg: s.sg && { on: s.sg.on, stk: s.sg.stk !== false, r: s.sg.r, w: s.sg.w.map(c => c.s), log: s.sg.log } };
   }
   async fetch(q) {
     const path = new URL(q.url).pathname, J = (o, st = 200) => Response.json(o, { status: st }), s = this.s;
@@ -138,8 +138,8 @@ export class Watch {
     s.bad = 0; const t = rnd(32); s.tok.push(await sha(t)); s.tok = s.tok.slice(-10); await this.save();
     return J({ token: t });
   }
-  coins() { return Object.entries(this.kv.d).filter(([k]) => /^w:[A-Z0-9]{1,20}$/.test(k)).slice(0, 60).map(([k, v]) => ({ s: k.slice(2), n: (v.n || k.slice(2)).slice(0, 30) })) }
-  aim(o, W) { o.w = W; for (const k of ['st', 'day', 'buy', 'tried']) for (const c in o[k]) if (!W.some(y => y.s === c)) delete o[k][c] }
+  coins(stk = this.s.sg?.stk !== false) { return Object.entries(this.kv.d).filter(([k]) => /^w:[A-Z0-9]{1,20}$/.test(k) || stk && isStock(k.slice(2))).slice(0, 60).map(([k, v]) => ({ s: k.slice(2), n: (v.n || k.slice(2)).slice(0, 30) })) }
+  aim(o, W) { o.w = W; for (const k of ['st', 'day', 'buy', 'tried', 'wait']) for (const c in o[k]) if (!W.some(y => y.s === c)) delete o[k][c] }
   /* 바뀐 것만 받아 반영하고 전체를 돌려줌. 하나라도 올바르지 않으면 아무것도 바꾸지 않음 */
   async sync(b) {
     const set = b.set || {}, del = b.del || [], s = this.s; if (typeof set !== 'object' || !Array.isArray(del)) return '맞출 내용이 올바르지 않아요.';
@@ -188,17 +188,19 @@ export class Watch {
     else if (b.op === 'rule') {                                        // 기기들이 함께 쓰는 기준값
       const r = readRule(b.r), o = s.sg; if (!r) return '기준값이 다 들어오지 않았어요.';
       if (JSON.stringify(r) !== JSON.stringify(s.rule?.r)) s.rule = { r, at: Math.max(now, (s.rule?.at || 0) + 1) };
-      if (o && JSON.stringify(r) !== JSON.stringify(o.r)) { o.r = r; o.st = {}; o.day = {}; o.tried = {} }
+      if (o && JSON.stringify(r) !== JSON.stringify(o.r)) { o.r = r; o.st = {}; o.day = {}; o.tried = {}; o.wait = {} }
     }
+    else if (b.op === 'sigstk') { if (s.sg) { s.sg.stk = b.on !== false; if (this.kv.v) this.aim(s.sg, this.coins()) } }
     else if (b.op === 'sig') {
-      const o = s.sg || { on: false, r: null, w: [], st: {}, day: {}, tried: {}, buy: {}, log: [] };
+      const o = s.sg || { on: false, r: null, w: [], st: {}, day: {}, tried: {}, buy: {}, wait: {}, log: [] };
       if (b.on === false) o.on = false;
       else {
-        const r = readRule(b.r), W = this.kv.v ? this.coins() : b.w; if (!r) return '전략 탭의 기준값을 먼저 모두 넣어 주세요.';
-        if (!Array.isArray(W) || W.length > 60 || !W.every(c => c && /^[A-Z0-9]{1,20}$/.test(c.s))) return '관심 종목이 올바르지 않아요.';
-        if (!o.on || JSON.stringify(r) !== JSON.stringify(o.r)) { o.st = {}; o.day = {} }
+        const stk = typeof b.stk === 'boolean' ? b.stk : o.stk !== false;
+        const r = readRule(b.r), W = this.kv.v ? this.coins(stk) : b.w; if (!r) return '전략 탭의 기준값을 먼저 모두 넣어 주세요.';
+        if (!Array.isArray(W) || W.length > 60 || !W.every(c => c && (/^[A-Z0-9]{1,20}$/.test(c.s) || isStock(c.s)))) return '관심 종목이 올바르지 않아요.';
+        if (!o.on || JSON.stringify(r) !== JSON.stringify(o.r)) { o.st = {}; o.day = {}; o.wait = {} }
         s.rule ||= { r, at: now };
-        o.on = true; o.r = r; o.tried = {};
+        o.on = true; o.stk = stk; o.r = r; o.tried = {};
         this.aim(o, W.map(c => ({ s: c.s, n: String(c.n || c.s).slice(0, 30) })));
       }
       s.sg = o;
@@ -232,31 +234,60 @@ export class Watch {
     }));
     s.err = s.subs.length ? e : '알림 받을 기기가 없어요';
   }
-  /* 전략 신호: 하루 봉이 마감되면 관심 코인을 1분에 4개씩 다시 계산. 산 뒤의 매도 가격은 cron이 1분마다 확인 */
+  /* 전략 신호: 하루 봉이 마감되면 관심 종목을 1분에 몇 개씩 다시 계산. 산 뒤의 매도 가격은 cron이 1분마다 확인.
+     한 번에 부를 수 있는 횟수 제한 때문에 코인을 먼저 끝내고 주식을 함 */
   async daily(G, now, news) {
-    const today = Math.floor(now / DAY) * DAY; if (now < today + 15000) return;
-    const todo = G.w.filter(c => G.day[c.s] !== today && !(G.tried[c.s] > now - 5 * MIN)).slice(0, 4); if (!todo.length) return;
-    const bars = async (s, end) => (await get(`https://data-api.binance.vision/api/v3/klines?symbol=${s}USDT&interval=1d&limit=1000${end ? '&endTime=' + end : ''}`)).map(k => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }));
-    const R = G.r;
-    if (this.bt?.day !== today) try { const b = await bars('BTC'); if (b.at(-1).t < today) return; this.bt = { day: today, b: [...await bars('BTC', b[0].t - 1), ...b] } } catch { return }
-    await Promise.all(todo.map(async ({ s: k }) => {
-      G.tried[k] = now; let L; try { L = await bars(k) } catch { return }
-      if (G.r !== R || !G.w.some(c => c.s === k) || L.length < 2 || L.at(-1).t < today) return;      // 기다리는 동안 바뀐 설정은 다음 번에
-      const A = signals(L, L.length - 1, this.bt.b, R).L, x = A.at(-1), o = G.st[k]; G.day[k] = today; delete G.tried[k];
-      const add = (q, kind, px) => { const g = { k: kind, at: now, px, ack: true }; q.sig.push(g); news.push({ c: k, x: q, g }) };
-      if (o && !lvl(o).end) {                                          // 1분 확인이 놓친 매도를 일봉으로 보충
-        const y = A.find(a => a.s === o.s);
-        if (!y) delete G.st[k]; else { if (y.half && !o.sig.length) add(o, 'tp', y.tp); if (y.end && !lvl(o).end) add(o, WHY[y.why], y.out) }
-      }
-      if (!x?.t || x.end || x.s === G.st[k]?.s) return;
-      const n = G.st[k] = { s: x.s, t: x.t, p: x.p, r: R, from: x.t === today && !x.half && now - today < 90 * MIN ? today : now, sig: x.half ? [{ k: 'tp', at: x.half, px: x.tp, ack: true }] : [] };
-      delete this.s.ok[k];
-      if (x.s === today - DAY && G.buy[k] !== x.s) { G.buy[k] = x.s; news.push({ c: k, x: n, g: { k: 'buy', at: now, px: L.at(-1).c } }) }
-    }));
+    const today = Math.floor(now / DAY) * DAY, R = G.r, ready = k => !(G.tried[k] > now - 5 * MIN), bt = this.bt ||= {};
+    const pick = (T, n) => G.w.filter(c => T(c.s) && G.day[c.s] !== T(c.s) && ready(c.s)).slice(0, n).map(c => c.s);
+    const ok = k => G.r === R && G.w.some(c => c.s === k);             // 기다리는 동안 바뀐 설정은 다음 번에
+    const O = a => a.map(k => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }));
+    const bars = async (s, end) => O(await get(`https://data-api.binance.vision/api/v3/klines?symbol=${s}USDT&interval=1d&limit=1000${end ? '&endTime=' + end : ''}`));
+    const coins = now < today + 15000 ? [] : pick(k => isStock(k) ? 0 : today, 4);
+    if (coins.length) {
+      if (bt.BTC?.day !== today) try { const b = await bars('BTC'); if (b.at(-1).t < today) return; bt.BTC = { day: today, b: [...await bars('BTC', b[0].t - 1), ...b] } } catch { return }
+      await Promise.all(coins.map(async k => {
+        G.tried[k] = now; let L; try { L = await bars(k) } catch { return }
+        if (!ok(k) || L.length < 2 || L.at(-1).t < today) return;
+        G.day[k] = today; delete G.tried[k]; this.judge(G, k, L, L.length - 1, bt.BTC.b, now, news);
+      }));
+      return;
+    }
+    /* 주식: 마지막으로 마감된 평일 */
+    const last = k => { if (!isStock(k)) return 0; let t = today; while ([0, 6].includes(new Date(t).getUTCDay()) || shutAt(k, t) > now) t -= DAY; return t };
+    for (const k of Object.keys(G.wait).filter(k => isOpen(k) && ready(k)).slice(0, 3)) {        // 신호 다음 거래일의 시가로 매수가를 정함
+      G.tried[k] = now; let L; try { L = O((await this.stock.bars(k, '1d', 0, 1)).b) } catch { continue }
+      const e = L.find(b => b.t > G.wait[k]); if (!ok(k) || !G.wait[k] || !e || !e.v) continue;
+      const x = G.st[k] = { s: G.wait[k], t: e.t, p: e.o, r: R, from: now, sig: [] }; delete G.wait[k]; delete G.tried[k];
+      for (const g of walk(x, [{ t: now, h: e.h, l: e.l, c: e.c }], now)) news.push({ c: k, x, g: Object.assign(g, { ack: true }) });
+    }
+    const todo = pick(last, 2); if (!todo.length) return;
+    const m = todo[0][0] === 'K' ? 'K:069500' : 'A:SPY', T = last(m);
+    if (bt[m]?.day !== T) { if (!ready(m)) return; G.tried[m] = now; try { bt[m] = { day: T, b: O((await this.stock.bars(m, '1d', 0, Math.min(9, Math.ceil(((R.m2 || R.m) + 300) / 90)))).b) }; delete G.tried[m] } catch { } return }
+    for (const k of todo.filter(k => (k[0] === 'K') === (m[0] === 'K'))) {
+      G.tried[k] = now; let L; try { L = O((await this.stock.bars(k, '1d', 0, 3)).b) } catch { continue }
+      if (!ok(k)) continue; const n = L.filter(b => shutAt(k, b.t) <= now).length; if (L[n] && !L[n].v) L = L.slice(0, n);
+      G.day[k] = T; delete G.tried[k]; if (n > 1) this.judge(G, k, L, n, bt[m].b, now, news);
+    }
+  }
+  /* L의 앞 n개가 마감된 봉, T는 시장 기준(비트코인, KODEX 200, SPY)의 일봉 */
+  judge(G, k, L, n, T, now, news) {
+    const A = signals(L, n, T, G.r).L, x = A.at(-1), o = G.st[k], today = Math.floor(now / DAY) * DAY, fresh = x && x.s === L[n - 1].t && G.buy[k] !== x.s;
+    const add = (q, kind, px) => { const g = { k: kind, at: now, px, ack: true }; q.sig.push(g); news.push({ c: k, x: q, g }) };
+    if (o && !lvl(o).end) {                                            // 1분 확인이 놓친 매도를 일봉으로 보충
+      const y = A.find(a => a.s === o.s);
+      if (!y) delete G.st[k]; else { if (y.half && !o.sig.length) add(o, 'tp', y.tp); if (y.end && !lvl(o).end) add(o, WHY[y.why], y.out) }
+    }
+    if (x?.s !== G.wait[k]) delete G.wait[k];
+    if (!x || x.end) { delete G.wait[k]; return }
+    if (!x.t) { G.wait[k] = x.s; if (fresh) { G.buy[k] = x.s; news.push({ c: k, x: { p: L[n - 1].c, t: 0, r: G.r, sig: [] }, next: true, g: { k: 'buy', at: now, px: L[n - 1].c } }) } return }   // 주식은 다음 거래일 시가에 삼
+    delete G.wait[k]; if (x.s === G.st[k]?.s) return;
+    const q = G.st[k] = { s: x.s, t: x.t, p: x.p, r: G.r, from: x.t === today && !x.half && now - today < 90 * MIN && !isStock(k) ? today : now, sig: x.half ? [{ k: 'tp', at: x.half, px: x.tp, ack: true }] : [] };
+    delete this.s.ok[k];
+    if (fresh) { G.buy[k] = x.s; news.push({ c: k, x: q, g: { k: 'buy', at: now, px: L.at(-1).c } }) }
   }
   async tell(G, news) {
-    const I = news.map(({ c, x, g }) => { const n = G.w.find(y => y.s === c)?.n || c, v = lvl({ ...x, sig: [] }); return { c, k: g.k, at: g.at, px: g.px, p: x.p,
-      t: `[전략] ${n} ${g.k === 'buy' ? '매수' : KIND[g.k]} 신호`, b: g.k === 'buy' ? `매수가 ${money(x.p)}, 현재 ${money(g.px)}\n${v.two ? '절반 익절' : '익절'} ${money(v.tp)}, 손절 ${money(v.sl)}` : moved(x, g) } });
+    const I = news.map(({ c, x, g, next }) => { const n = G.w.find(y => y.s === c)?.n || c, v = lvl({ ...x, sig: [] }); return { c, k: g.k, at: g.at, px: g.px, p: x.p,
+      t: `[전략] ${n} ${g.k === 'buy' ? '매수' : KIND[g.k]} 신호`, b: next ? `종가 ${money(x.p)}. 다음 거래일 시가에 매수하는 신호예요.` : g.k === 'buy' ? `매수가 ${money(x.p)}, 현재 ${money(g.px)}\n${v.two ? '절반 익절' : '익절'} ${money(v.tp)}, 손절 ${money(v.sl)}` : moved(x, g) } });
     G.log = [...I.map(({ c, k, at, px, p }) => ({ c, k, at, px, p })).reverse(), ...G.log].slice(0, 20);
     await this.push({ tag: 'sig-' + Math.floor(Date.now() / MIN), t: I.length > 1 ? `[전략] 신호 ${I.length}건` : I[0].t, b: I.length > 1 ? I.slice(0, 6).map(i => i.t.slice(5)).join('\n') : I[0].b });
   }
@@ -265,7 +296,7 @@ export class Watch {
     try {
       const s = this.s, now = Date.now(), G = s.sg?.on ? s.sg : null, news = [], own = [...s.al.filter(a => a.on), ...s.pos.filter(live)].map(a => a.s); let hit = false; const warn = [];
       const held = G ? Object.keys(G.st).filter(k => !lvl(G.st[k]).end) : [], L = [...new Set([...own, ...held])];
-      const wait = new Set(L.length > 30 ? held.filter((k, i) => !own.includes(k) && (i + Math.floor(now / MIN)) % 2) : []);   // 한 번에 부를 수 있는 횟수 제한 때문에 번갈아 확인
+      const wait = new Set(L.length > 24 ? held.filter((k, i) => !own.includes(k) && (i + Math.floor(now / MIN)) % 2) : []);   // 한 번에 부를 수 있는 횟수 제한 때문에 번갈아 확인
       for (const k of Object.keys(s.fail)) if (!L.includes(k)) delete s.fail[k];
       for (const k of Object.keys(s.ok)) if (!L.includes(k)) delete s.ok[k];
       await Promise.all(L.map(async k => {

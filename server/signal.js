@@ -9,6 +9,8 @@ const split=R=>R.tp2!==null&&R.tp2>R.tp;
 const rsi=(c,n)=>{const u=wild(c.map((x,i)=>i?Math.max(x-c[i-1],0):0),n),d=wild(c.map((x,i)=>i?Math.max(c[i-1]-x,0):0),n);return u.map((x,i)=>isNaN(x)?NaN:x+d[i]?100*x/(x+d[i]):50)};
 /* 주식 기준은 따로 둔다. SK가 모두 있어야 주식 신호를 낸다. 없으면 null */
 const SK=['kt','kn','kr','ka','km','kf','kp','kl','kd'],ruleFor=(R,s)=>!/^[KNYA]:/.test(s)?R:!R||SK.some(k=>(R[k]??null)===null)?null:{stk:1,...Object.fromEntries(SK.map(k=>[k,R[k]])),tp:R.kp,tp2:null,sl:R.kl,d:R.kd};
+/* 주식 전략 신호를 낼지. 더 나은 전략이 마련될 때까지 꺼 둠(차트 신호와 폰 알림 모두) */
+const STK=false,canSig=s=>STK||!/^[KNYA]:/.test(s);
 /* 코인: 좁은 박스를 위로 돌파. 주식: 오르는 종목이 시장과 함께 잠시 눌렸을 때 */
 function rise(L,T,R){const h=ext(L.map(b=>b.h),R.n,(p,x)=>p>x),l=ext(L.map(b=>b.l),R.n,(p,x)=>p<x),a=atr(L,14),v=sma(L.map(b=>b.v),20),tc=T.map(b=>b.c),up=n=>{const q=sma(tc,n);return new Map(T.map((b,i)=>[b.t,isNaN(q[i])?null:b.c>q[i]]))},ok=up(R.m),o2=R.m2===null?null:up(R.m2),ti=new Map(T.map((b,i)=>[b.t,i]));
   const rel=i=>{const k=ti.get(L[i].t),d=R.rs;return i<d||!(k>=d)?NaN:(L[i].c/L[i-d].c-tc[k]/tc[k-d])*100};
@@ -38,4 +40,4 @@ function walk(x,c,now){const out=[],z=c[c.length-1],add=(k,px)=>{const q={k,at:n
     else if(!v.half&&b.h>=v.tp){add(v.two?'tp':'all',Math.max(b.l,v.tp));x.from=b.t+1;if(v.two&&b.h>=v.tp2)add('tp2',Math.max(b.l,v.tp2));}
     else if(v.half&&b.h>=v.tp2)add('tp2',Math.max(b.l,v.tp2))}
   if(z&&!lvl(x).end&&now>=lvl(x).last)add('day',z.c);return out}
-export{signals,lvl,walk,shutAt,ruleFor,SK};
+export{signals,lvl,walk,shutAt,ruleFor,SK,canSig};

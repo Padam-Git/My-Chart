@@ -2,7 +2,7 @@
    1분마다 시세를 확인하고, 도달하면 폰·PC에 시스템 알림(Web Push)을 보냅니다.
    "확인"을 누를 때까지 다시 보냅니다. 비밀번호와 키는 모두 서버 저장소에만 있습니다. */
 import { Stock, isStock, isOpen } from './stock.js';
-import { signals, lvl, walk, shutAt, ruleFor, SK } from './signal.js';
+import { signals, lvl, walk, shutAt, ruleFor, SK, canSig } from './signal.js';
 const SITE = 'https://padam-git.github.io';
 const MIN = 60000, MAX = 50, MAXSYM = 20, MAXSUB = 6, DAY = 864e5, MAXPOS = 200;
 const enc = new TextEncoder();
@@ -96,7 +96,7 @@ export class Watch {
     state.blockConcurrencyWhile(async () => {
       this.s = await this.db.get('s') || { auth: null, tok: [], subs: [], al: [], ak: '', next: 0, rep: 0, ok: {}, fail: {}, beat: 0, bad: 0, until: 0, err: '' };
       this.kv = await this.db.get('kv') || { v: 0, d: {} };
-      this.s.pos ||= []; this.s.sg ||= null; if (this.s.sg) { this.s.sg.wait ||= {}; if (this.kv.v) this.aim(this.s.sg, this.coins()) } this.s.rule ||= this.s.sg?.r ? { r: this.s.sg.r, at: Date.now() } : null;
+      this.s.pos ||= []; this.s.sg ||= null; if (this.s.sg) { this.s.sg.wait ||= {}; for (const o of [this.s.sg.st, this.s.sg.wait]) for (const c in o) if (!canSig(c)) delete o[c]; if (this.kv.v) this.aim(this.s.sg, this.coins()) } this.s.rule ||= this.s.sg?.r ? { r: this.s.sg.r, at: Date.now() } : null;
       if (!this.s.vapid) {
         const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
         this.s.vapid = { pub: b64(await crypto.subtle.exportKey('raw', k.publicKey)), priv: await crypto.subtle.exportKey('jwk', k.privateKey) };
@@ -240,7 +240,7 @@ export class Watch {
      한 번에 부를 수 있는 횟수 제한 때문에 코인을 먼저 끝내고 주식을 함 */
   async daily(G, now, news) {
     const today = Math.floor(now / DAY) * DAY, R = G.r, ready = k => !(G.tried[k] > now - 5 * MIN), bt = this.bt ||= {};
-    const pick = (T, n) => G.w.filter(c => T(c.s) && ruleFor(R, c.s) && G.day[c.s] !== T(c.s) && ready(c.s)).slice(0, n).map(c => c.s);
+    const pick = (T, n) => G.w.filter(c => T(c.s) && canSig(c.s) && ruleFor(R, c.s) && G.day[c.s] !== T(c.s) && ready(c.s)).slice(0, n).map(c => c.s);
     const ok = k => G.r === R && G.w.some(c => c.s === k);             // 기다리는 동안 바뀐 설정은 다음 번에
     const O = a => a.map(k => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }));
     const bars = async (s, end) => O(await get(`https://data-api.binance.vision/api/v3/klines?symbol=${s}USDT&interval=1d&limit=1000${end ? '&endTime=' + end : ''}`));
